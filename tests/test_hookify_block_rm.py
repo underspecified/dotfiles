@@ -44,6 +44,13 @@ BLOCKED = [
     "rm\tx",
     "ls\nrm x",
     'sh -c "rm x"',
+    # rm as the last word: nothing follows it, but xargs feeds it.
+    "ls | xargs rm",
+    "find . -name y -print0 | xargs -0 rm",
+    # The price of that, kept visible: a command that only ends in the word rm,
+    # or in ".rm", is blocked too.
+    "which rm",
+    "ls *.rm",
 ]
 
 ALLOWED = [
@@ -51,6 +58,7 @@ ALLOWED = [
     "trash x",
     "npm run format x",
     "echo arm x",
+    "echo arm",
     # Scratch directories.
     "rm -rf /tmp/x",
     "rm -rf /private/tmp/claude-502/s/scratchpad/x",
