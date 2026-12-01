@@ -76,7 +76,7 @@ cmd_schedule() {
   # Record the date this run is armed for. The plist sits in ~/Library/LaunchAgents,
   # so launchd reloads it at every login; after a reboot or a slept-through 22:00 it
   # fires at the next HH:MM, possibly days later (10/9 armed, fired Sat 10/10).
-  # run-nightly.sh skips any fire whose date doesn't match this marker.
+  # Nothing reads this marker yet: run-nightly.sh does not check it (planning#95).
   mkdir -p "${HOME}/.cache/dispatch"
   date '+%Y-%m-%d' >"${HOME}/.cache/dispatch/good-night-armed-for"
 
