@@ -146,7 +146,9 @@
       "mcp__apple-mail-patrickfreyer__get_top_senders",
       "mcp__apple-mail-patrickfreyer__reply_to_email",
       "mcp__apple-mail-patrickfreyer__create_rich_email_draft",
-      "mcp__apple-mail-patrickfreyer__forward_email"
+      "mcp__apple-mail-patrickfreyer__forward_email",
+      "mcp__plugin_che-ical-mcp_ical__create_reminder",
+      "mcp__plugin_che-ical-mcp_ical__create_reminders_batch"
     ],
     "defaultMode": "auto"
   },

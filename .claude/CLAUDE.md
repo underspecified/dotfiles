@@ -25,6 +25,10 @@ A seat declares its role in its project CLAUDE.md with a `**Seat role:**` line. 
 
 When Eric says he spent time on something ("today I spent 2 hours on Y"), log it: `uv run ~/.claude/skills/planning/skills/good-night/scripts/log_time.py --hours 2 "Y"`. Add `--date YYYY-MM-DD` for another day, and `--tag "<owners> / research|non_research"` only when you know the project; otherwise it's labelled at the weekly review. On a host without the ledger it refuses and prints a ready dispatch to the coordinator: send that.
 
+## Eric's TODOs
+
+A TODO or a dated follow-up for Eric goes on his Obsidian board as a card (`/todo`, with the date on the card), never in Apple Reminders. Creating reminders is denied in settings (Eric, 12/1).
+
 ## Commit Workflow
 
 `git commit` is allowed; `git_gate.sh` hook nags about doc updates — see `hooks/commit_guidelines.md`. Prefer `git -C <dir>` over `cd <dir> && git ...`.
