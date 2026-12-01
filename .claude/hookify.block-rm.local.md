@@ -6,7 +6,7 @@ action: block
 conditions:
   - field: command
     operator: regex_match
-    pattern: \brm\s(?!\s*--cached\b)
+    pattern: (?<![-\w])rm\s(?!\s*--cached\b)
   - field: command
     operator: not_contains
     pattern: /tmp/
