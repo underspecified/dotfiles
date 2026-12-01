@@ -59,10 +59,9 @@ fi
 
 ##### COMPLETIONS #####
 
-# Docker CLI completions
-fpath=("$HOME/.docker/completions" $fpath)
-
-# Single compinit with cache (-C skips compaudit security scan)
+# Single compinit with cache (-C skips compaudit security scan). An OS file
+# that adds completions (zshrc.osx does) only extends fpath: it is sourced at
+# the top, so this one compinit loads them.
 autoload -Uz compinit
 if [[ -n $ZDOTDIR/.zcompdump(#qN.mh+24) ]]; then
     compinit

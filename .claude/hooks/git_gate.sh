@@ -6,7 +6,8 @@
 #      (avoids compound-expression permission failures)
 #   2. Block `git commit` when a staged file exceeds GitHub's 100MB limit
 #   3. Nag the model to review docs before `git commit` (non-blocking
-#      reminder via additionalContext; commit still proceeds)
+#      reminder via additionalContext; commit still proceeds). Not for a
+#      commit whose pathspec is only priorities.md files.
 #   4. Block anything that swaps the live dotfiles tree (~/.config/lnk):
 #      `gh pr checkout`, `git checkout|switch|stash|reset`
 #
@@ -103,6 +104,28 @@ find_docs() {
   echo "${docs}"
 }
 
+# --- Is this commit only priorities.md files? ---
+# Seats commit their priorities.md many times a day, as
+# `git -C <root> commit -m … -- priorities.md` with nothing staged, and the doc
+# reminder never applies (#51). True when the commit names its paths after `--`
+# and each one is a priorities.md. A pathspec commit takes exactly those paths,
+# whatever the index holds, so the index isn't read. Quoted text (the messages)
+# is cut out first, so a `--`, `;` or `&&` inside a message doesn't count. What
+# this can't parse keeps the reminder: a heredoc message, a quoted path.
+PATHSPEC_RE='git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+commit[[:space:]]([^;&|]*[[:space:]])?--[[:space:]]+([^;&|]+)'
+priorities_only() {
+  local flat word
+  local -a words
+  [[ "${ORIGINAL}" == *"<<"* ]] && return 1
+  flat="$(tr '\n' ' ' <<<"${ORIGINAL}" | sed -E -e 's/"([^"\\]|\\.)*"/Q/g' -e "s/'[^']*'/Q/g")"
+  [[ "${flat}" =~ ${PATHSPEC_RE} ]] || return 1
+  read -ra words <<<"${BASH_REMATCH[3]}"
+  ((${#words[@]})) || return 1
+  for word in "${words[@]}"; do
+    [[ "${word##*/}" == "priorities.md" ]] || return 1
+  done
+}
+
 # --- 1. `git commit` → block if any staged file is over GitHub's 100MB limit ---
 # GitHub hard-rejects pushes containing files >100MB (no LFS configured).
 # Pushing then having to amend / rewrite history is painful, so catch at
@@ -137,6 +160,9 @@ if [[ "${CMD_LINE}" =~ (^|[[:space:]]|&|\;)git([[:space:]]+-C[[:space:]]+[^[:spa
 
   DOCS=$(find_docs)
   if [[ -n "${DOCS}" ]]; then
+    # Exit here, not fall through: the cd rewrite below never sees a commit in
+    # a repo with docs, and it would mangle `cd d && git commit … && git log`.
+    if priorities_only; then exit 0; fi
     MSG="📝 Before committing: review${DOCS} in ${REPO_DIR} and update if changes affect structure, scripts, deps, or interfaces. Stage any doc changes alongside the commit."
     # additionalContext, NOT permissionDecisionReason. A reason is rendered only
     # when the decision is "deny"/"block" — on "allow" it is never displayed, so

@@ -22,6 +22,13 @@ export PATH="$OP_DIR:$PATH"
 # ls colors (aliases moved to $ZDOTDIR/aliases.zsh, sourced from .zshenv)
 export LSCOLORS="exfxcxdxbxegedabagacad"
 
+### completions
+
+# Docker CLI completions. This file is sourced before .zshrc's one compinit,
+# which loads them, so no compinit here. An installer that appends its own
+# fpath + compinit block to .zshrc is repeating this: move or drop the block.
+[[ -d "$HOME/.docker/completions" ]] && fpath=("$HOME/.docker/completions" $fpath)
+
 ### aliases
 
 # default browser

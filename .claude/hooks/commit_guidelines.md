@@ -2,7 +2,7 @@
 
 ## IMPORTANT: Commit Workflow
 
-- `git commit` is allowed but the PreToolUse hook emits a non-blocking nag listing project docs — review them first and stage any updates alongside the commit
+- `git commit` is allowed but the PreToolUse hook emits a non-blocking nag listing project docs — review them first and stage any updates alongside the commit. A commit whose pathspec is only `priorities.md` (`git commit -m … -- priorities.md`) gets no nag
 - No wrapper or user-approval step is required
 
 ## When to Update Docs
