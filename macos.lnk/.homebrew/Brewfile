@@ -186,6 +186,8 @@ brew "yt-dlp"
 brew "zsh"
 # Simple hotkey-daemon for macOS.
 brew "asmvik/formulae/skhd"
+# yabai is not from Homebrew since macOS 27 (10/9): installers/macos/install_yabai.sh
+# puts the v7.1.30 fork release in ~/.local/bin, so brew bundle dump doesn't list it.
 # Command-line interface for interacting with MCP (Model Context Protocol) servers
 brew "f/mcptools/mcp"
 # A window border system for macOS
