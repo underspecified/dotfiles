@@ -6,15 +6,12 @@ tap "codeforreal1/tap", trusted: true
 tap "f/mcptools", trusted: true
 tap "felixkratz/formulae", "https://github.com/FelixKratz/homebrew-formulae", trusted: true
 tap "graelo/tap", trusted: true
-tap "homebrew/cask"
-tap "homebrew/core"
 tap "homebrew/services"
 tap "humansignal/tap", trusted: true
 tap "jacobpeake/mtop", "https://github.com/jacobpeake/homebrew-mtop.git", trusted: true
 tap "mediosz/tap", trusted: true
 tap "nikitabobko/tap", trusted: true
 tap "nikolaeu/numi", trusted: true
-tap "op06072/neoasitop", trusted: true
 tap "railwaycat/emacsmacport", trusted: true
 tap "virtuslab/scala-cli", "https://github.com/Virtuslab/homebrew-scala-cli", trusted: true
 tap "wedow/tools"
@@ -230,7 +227,6 @@ cask "boringbar/chest/chest"
 cask "claude"
 # Compress any video/image into a tiny size
 cask "codeforreal1/tap/compresso"
-cask "container"
 # Plain-text editor for web pages, program source codes and more
 cask "coteditor"
 # Client for the Dropbox cloud storage service
@@ -326,7 +322,7 @@ cask "keka"
 # Blocks all Keyboard and TouchBar input
 cask "keyboardcleantool"
 # GPU-based terminal emulator
-cask "kitty@nightly"
+cask "kitty"
 # Free cross-platform office suite, fresh version
 cask "libreoffice"
 # Host-based application firewall
@@ -343,8 +339,6 @@ cask "losslesscut"
 cask "macfuse"
 # Full TeX Live distribution without GUI applications
 cask "mactex-no-gui"
-# Monitors and reports any microphone and camera activity
-cask "micro-snitch"
 # Provides updates to various Microsoft products
 cask "microsoft-auto-update"
 # Multi-platform web browser
@@ -438,14 +432,13 @@ mas "Kindle", id: 302584613
 mas "LINE", id: 539883307
 mas "Numbers", id: 409203825
 mas "OmniGraffle", id: 1142578753
+# OpenIn Helper (browser profiles in the sandboxed App Store OpenIn) is not in Homebrew: https://loshadki.app/openin-helper4/
 mas "OpenIn", id: 1643649331
 mas "Pages", id: 409201541
 mas "PastePal", id: 1503446680
 mas "Peek", id: 1554235898
 mas "Photomator", id: 1444636541
 mas "Pixelmator Pro", id: 1289583905
-mas "QR Pop", id: 1587360435
-mas "Screens 5", id: 1663047912
 mas "Square Sketch", id: 6477753172
 mas "Tadam", id: 531349534
 mas "TestFlight", id: 899247664
