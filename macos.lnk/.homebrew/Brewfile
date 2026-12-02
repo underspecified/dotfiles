@@ -42,6 +42,8 @@ brew "docker"
 brew "docker-buildx"
 # Isolated development environments using Docker
 brew "docker-compose"
+# macOS Keychain credential helper for Docker (credsStore in ~/.docker/config.json)
+brew "docker-credential-helper"
 # Emulates the detach feature of screen
 brew "dtach"
 # C++ template library for linear algebra
