@@ -1,4 +1,5 @@
 .Rprofile
+.colima/default/colima.yaml
 .config/Typora
 .config/aerospace
 .config/borders
