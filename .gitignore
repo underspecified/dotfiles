@@ -42,11 +42,11 @@ macos.lnk/.homebrew/trust.json.lock
 # Claude / API credentials
 **/.credentials.json
 .claude.json
-# Docker config is per-host and never tracked. Linux: `docker login` writes
-# registry tokens into it (ghcr.io, 2026-09-23). macOS: Docker Desktop rewrites
-# the file by replacing it, which breaks the link (#43).
+# Linux Docker config stays untracked: `docker login` writes registry tokens
+# into it (ghcr.io, 2026-09-23). The macOS one is tracked since Colima replaced
+# Docker Desktop (which broke the link, #43): its credsStore osxkeychain keeps
+# tokens in the Keychain, so it must never lose credsStore.
 linux.lnk/.docker/config.json
-macos.lnk/.docker/config.json
 
 # GPG private material (keyrings, secret keys, seeds)
 **/private-keys-v1.d/
