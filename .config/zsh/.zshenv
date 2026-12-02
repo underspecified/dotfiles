@@ -29,6 +29,14 @@ export PATH=/usr/local/bin:$PATH
 export PATH=/usr/local/sbin:$PATH
 export MANPATH=/usr/local/man:/usr/local/share/man:$MANPATH
 
+### Homebrew (macOS), for non-interactive shells too: `ssh host cmd` reads only
+# this file, and mosh-server and tsshd live here, so mosh and dispatch's tssh
+# into a Mac failed without it (12/2). zshrc.osx still puts it first interactively.
+if [[ -d /opt/homebrew/bin ]]; then
+    export PATH=/opt/homebrew/bin:$PATH
+    export PATH=/opt/homebrew/sbin:$PATH
+fi
+
 ### user bin and manpath
 export PATH="$HOME/bin:$PATH"
 export PATH="$HOME/sbin:$PATH"
