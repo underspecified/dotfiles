@@ -42,6 +42,7 @@ fi
 #   printf %s owner/repo | tr '[:upper:]' '[:lower:]' | git hash-object --stdin
 tracked_repos="
 86644c22eb2249a8783f664a1557b3d0eb604dd4 # lab repo, #26
+d5b62393fb868c825b4835b8d18edc5f3d16dd8c # dispatch skill, dispatch#263
 "
 
 # Print the lowercased <owner>/<repo> of a github.com URL, or nothing.
