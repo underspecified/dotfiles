@@ -76,7 +76,7 @@ cmd_schedule() {
   # Record the date this run is armed for. The plist sits in ~/Library/LaunchAgents,
   # so launchd reloads it at every login; after a reboot or a slept-through 22:00 it
   # fires at the next HH:MM, possibly days later (10/9 armed, fired Sat 10/10).
-  # Nothing reads this marker yet: run-nightly.sh does not check it (planning#95).
+  # run-nightly.sh skips a fire on any other day than this marker's (planning#36).
   mkdir -p "${HOME}/.cache/dispatch"
   date '+%Y-%m-%d' >"${HOME}/.cache/dispatch/good-night-armed-for"
 
@@ -86,14 +86,15 @@ cmd_schedule() {
   launchctl bootout "${domain}/${label}" 2>/dev/null || true
   launchctl bootstrap "${domain}" "${plist_link}"
 
-  # Warn if HH:MM already passed today (launchd would fire tomorrow, not tonight).
+  # Warn if HH:MM already passed today: launchd fires tomorrow, and run-nightly.sh
+  # skips that fire because the marker says today.
   local hh mm now_min target_min
   hh="$(date +%H)"
   mm="$(date +%M)"
   now_min=$((10#${hh} * 60 + 10#${mm}))
   target_min=$((h * 60 + m))
   if ((target_min <= now_min)); then
-    warn "$(printf '%02d:%02d' "${h}" "${m}") already passed today — launchd will fire tomorrow, not tonight"
+    warn "$(printf '%02d:%02d' "${h}" "${m}") already passed today — tomorrow's fire will be skipped; re-arm with a later time to capture tonight"
   fi
 
   # One-time power wake at (target - offset) today.
