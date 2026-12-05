@@ -23,7 +23,7 @@ A seat declares its role in its project CLAUDE.md with a `**Seat role:**` line. 
 
 ## Eric's Time
 
-When Eric says he spent time on something ("today I spent 2 hours on Y"), log it: `uv run ~/.claude/skills/planning/skills/good-night/scripts/log_time.py --hours 2 "Y"`. Add `--date YYYY-MM-DD` for another day, and `--tag "<owners> / research|non_research"` only when you know the project; otherwise it's labelled at the weekly review. On a host without the ledger it refuses and prints a ready dispatch to the coordinator: send that.
+When Eric says he spent time on something ("today I spent 2 hours on Y"), log it: `uv run ~/.claude/skills/planning/skills/good-night/scripts/log_time.py --hours 2 "Y"`. Add `--date YYYY-MM-DD` for another day, and `--tag "<owners> / research|report|other"` only when you know the project; otherwise it's labelled at the weekly review. On a host without the ledger it refuses and prints a ready dispatch to the coordinator: send that.
 
 ## Eric's TODOs
 
