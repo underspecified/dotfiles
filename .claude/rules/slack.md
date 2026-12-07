@@ -4,7 +4,7 @@
 
 **When Eric asks for posts, save each one as an unsent draft in its channel or thread.** Eric sends it himself; a draft isn't a post. (Eric, 2026-12-07: "Save them as drafts. Make that a standing policy.")
 
-**Several files on one post go as one zip**, made in the scratchpad, not attached one by one. (Eric, 2026-12-07: "Next time make a zip".)
+**Several log files on one post go as one zip**, made in the scratchpad. Documents (pptx, pdf and the like) go as the files themselves, never zipped. (Eric, 2026-12-07: "Next time make a zip", then "Don't zip the files. Zips are for logs.")
 
 ## Workspaces
 
