@@ -51,6 +51,7 @@ A TODO or a dated follow-up for Eric goes on his Obsidian board as a card (`/tod
 - Never parallel Bash calls in one message (cascade failure) -- use TaskCreate
 - A read that fails with "Resource deadlock avoided" means the file is cloud-only (OneDrive, Google Drive): run `hydrate <path>` (macOS) instead of retrying
 - Never a bare `open <file|url>`: Eric's default handler is OpenIn, a picker that closes unless he clicks (and it mangled an OAuth URL). Name the app: PDF `open -a Preview`, Markdown `open -a Lettera`, websites `open -a Safari` except Google and work sites (Box, RakuRaku, other HRI-JP systems) `open -a "Google Chrome"`, anything else `open -a <its app>`. `open -R` (reveal in Finder) is fine
+- Files Eric needs to send somewhere, or asks to put on Dropover: `open -a Dropover <file> [<file>...]` puts them on a new Dropover shelf on his screen (Eric, 12/7). Never use Dropover's cloud upload unless he asks: it publishes the files
 
 ## Script Invocation
 
