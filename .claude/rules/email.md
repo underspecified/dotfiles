@@ -54,9 +54,10 @@ It returns the full To/CC/BCC, so you can decide between reply and reply-all and
 bash ~/.claude/skills/email-inbox/scripts/threaded_reply.sh \
   --subject "<keyword>" --mailbox "<Inbox|Sent Items|Archive>" \
   --body-file <path> --expect-to "<every To and Cc address, comma-separated>" \
-  [--attach <absolute path>]... [--reply-all] [--account <name>]
+  [--cc "<addr>[,<addr>...]"] [--attach <absolute path>]... [--reply-all] [--account <name>]
 ```
 
+- **`--cc` adds a Cc the original didn't have** (email-inbox#28), on top of the reply's own recipients. `--expect-to` lists it too. Never fall back to `new_draft.sh` with a "Re:" subject: that reply isn't threaded.
 - **What it does:**
   - It saves the reply to Drafts, threaded (`Re:` subject, `In-Reply-To`, `References`), with the original quoted and each `--attach` file attached.
   - It reads the draft back before printing `{ok:true, subject, to, cc, attachments}`.
