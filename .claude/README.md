@@ -71,7 +71,7 @@ MCP servers are registered via `claude mcp add` (stored in `~/.claude.json`, not
 | Claude Gmail | built-in | `mcp__claude_ai_Gmail__*` |
 | Claude Calendar | built-in | `mcp__claude_ai_Google_Calendar__*` |
 | apple-mail-patrickfreyer | stdio | `uvx --exclude-newer <date> --with "mcp<2" mcp-apple-mail==<version>` (work Macs only; sends gated by `hooks/mail_send_gate.sh`) |
-| apple-mail-imdinu | stdio | `apple-mail-mcp`, via `uv tool install --exclude-newer <date> apple-mail-mcp==<version>` (work Macs only) |
+| apple-mail-imdinu | stdio | `apple-mail-mcp --watch`, via `uv tool install --exclude-newer <date> apple-mail-mcp==<version>` (work Macs only). `--watch`: whichever instance holds the index's writer lock keeps the index current |
 
 ### TLS goes through the OS trust store
 

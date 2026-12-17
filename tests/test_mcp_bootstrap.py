@@ -212,7 +212,8 @@ def test_apple_mail_servers_get_no_env(fx: Fx) -> None:
     adds = fx.adds()
     assert adds["apple-mail-patrickfreyer"][:2] == ["--", "uvx"]
     assert "truststore" not in " ".join(adds["apple-mail-patrickfreyer"])
-    assert adds["apple-mail-imdinu"] == ["--", "apple-mail-mcp"]
+    # --watch: the instance holding the index lock keeps it current (email-inbox#29).
+    assert adds["apple-mail-imdinu"] == ["--", "apple-mail-mcp", "--watch"]
 
 
 def start_python(tmp_path: Path, truststore_source: str) -> subprocess.CompletedProcess:

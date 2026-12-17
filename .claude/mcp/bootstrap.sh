@@ -96,7 +96,7 @@ if [[ "$(uname -s)" == "Darwin" && -d "${HOME}/Library/CloudStorage/OneDrive-HRI
   uv tool install --force --prerelease allow \
     --exclude-newer "${TOOL_EXCLUDE_NEWER}" "${APPLE_MAIL_MCP}" \
     || FAILED="${FAILED} apple-mail-mcp"
-  ensure_mcp apple-mail-imdinu apple-mail-mcp
+  ensure_mcp apple-mail-imdinu apple-mail-mcp --watch
 else
   echo "Skipping Apple Mail MCPs: not a work Mac (no ~/Library/CloudStorage/OneDrive-HRI-JP)"
 fi
