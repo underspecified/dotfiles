@@ -64,7 +64,7 @@ bash ~/.claude/skills/email-inbox/scripts/threaded_reply.sh \
 - **A reply that refers to a file carries it:** pass `--attach` once per file.
 - **A wrong recipient** closes the reply unsaved.
 - **`ok:false`** names what is wrong and where the body copy is. A second copy of the draft also gives `ok:false`: tell Eric, and don't delete anything.
-- **"Mail stopped answering":** stop and tell Eric. Never quit, kill or restart Mail yourself.
+- **"Mail stopped answering":** stop and tell Eric. Never quit, kill or restart Mail yourself. The message names the `list_drafts.py` check, and when a retry is allowed.
 - **It never sends.** The reply window flashes for under a second without taking focus.
 - **Runs take turns** across seats, and each takes up to about 110 s, so never set a Bash timeout under 120 s for it.
 
@@ -73,5 +73,7 @@ bash ~/.claude/skills/email-inbox/scripts/threaded_reply.sh \
 ## Reading
 
 `mcp__apple-mail-imdinu__get_email` fails with "Message not found" when the inbox shifts after the ID was listed. **Always re-list the mailbox before fetching by ID.** Cheapest refresh: `mcp__apple-mail-imdinu__list_mailboxes` (or `get_emails` on the same mailbox).
+
+**Check Drafts with `uv run ~/.claude/skills/email-inbox/scripts/list_drafts.py [--subject "<text>"]`; never scan Drafts with raw `osascript`.** It reads Mail's own index, so it answers even while Mail is hung. **Why (12/17):** 9 raw Drafts scans in a week, one of them a 120 s timeout (email-inbox#30).
 
 **An empty `search` means unknown, not "no mail".** Its index can be days stale with no warning. Before saying nothing came in, list the mailbox with `get_emails`. **Why (12/17):** the index froze 12/3–12/17, and a seat reported "no tallies" after two empty searches (email-inbox#29).
