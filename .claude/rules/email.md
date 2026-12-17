@@ -72,3 +72,5 @@ bash ~/.claude/skills/email-inbox/scripts/threaded_reply.sh \
 ## Reading
 
 `mcp__apple-mail-imdinu__get_email` fails with "Message not found" when the inbox shifts after the ID was listed. **Always re-list the mailbox before fetching by ID.** Cheapest refresh: `mcp__apple-mail-imdinu__list_mailboxes` (or `get_emails` on the same mailbox).
+
+**An empty `search` means unknown, not "no mail".** Its index can be days stale with no warning. Before saying nothing came in, list the mailbox with `get_emails`. **Why (12/17):** the index froze 12/3–12/17, and a seat reported "no tallies" after two empty searches (email-inbox#29).
