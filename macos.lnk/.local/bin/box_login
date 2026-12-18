@@ -17,10 +17,17 @@ longer, ps blocks, Box kills it after 10 s and counts the check as failed
    process names falcond and com.crowdstrike.falcon.Agent); loads it with
    `sudo falconctl load` if not.
 2. Makes sure Box Device Trust is running; Box can't check the Mac without it.
-3. Prints the size of `ps -axc` against the limit, then what to close, biggest
-   gain first: each Claude session with its helpers, each app with its
-   process tree, and repeated processes grouped by name.
-4. Opens the Box login page. Reload it after closing things.
+3. Kills (SIGKILL) the known leaked Apple helpers in LEAKERS: only copies the
+   current user owns whose parent is launchd. Nothing else is ever killed.
+4. Prints the size of `ps -axc` against the limit. When over, prints what to
+   close, biggest gain first: each Claude session with its helpers, each app
+   with its process tree, and repeated processes grouped by name.
+5. Opens the Box login page in Chrome. Reload it after closing things.
+
+The last line is for a caller to relay, one of:
+  OK: <bytes> bytes, Box opened
+  OK: <bytes> bytes, Box not opened; open <url> in Chrome
+  OVER: <bytes> bytes; close: <top 3>
 """
 
 import argparse
@@ -167,7 +174,9 @@ def group_processes(procs: dict[int, Proc]) -> list[Group]:
     return list(groups.values())
 
 
-def report(top: int) -> None:
+def report(top: int) -> tuple[int, list[str]]:
+    """Print the size of `ps -axc`, and what to close when it is over the
+    limit. Returns the size and, when over, the labels biggest first."""
     listing = subprocess.run(
         ["/bin/ps", "-axc"], check=True, capture_output=True, timeout=30
     ).stdout
@@ -179,11 +188,11 @@ def report(top: int) -> None:
     print(f"Process list: {size:,} of {LIMIT:,} bytes ({len(lines):,} processes)")
     if room >= 0:
         print(f"  OK: {room:,} bytes (about {room / avg:.0f} processes) to spare")
-    else:
-        print(
-            f"  OVER by {-room:,} bytes: close about {-room / avg + 1:.0f} processes "
-            "from the list below, then reload the Box page"
-        )
+        return size, []
+    print(
+        f"  OVER by {-room:,} bytes: close about {-room / avg + 1:.0f} processes "
+        "from the list below, then reload the Box page"
+    )
 
     groups = group_processes(processes())
     gains = [(sum(line_bytes.get(p, 0) for p in g.pids), g) for g in groups]
@@ -193,6 +202,18 @@ def report(top: int) -> None:
     for gain, g in gains[:top]:
         copies = f" (x{g.roots})" if g.roots > 1 else ""
         print(f"  {gain:>7,}  {len(g.pids):>5}  {g.label}{copies}")
+    return size, [g.label for _, g in gains]
+
+
+def open_box() -> bool:
+    """Open Box in Chrome. Never a bare `open`: the default handler is a picker."""
+    try:
+        done = subprocess.run(
+            ["open", "-a", "Google Chrome", BOX_URL], check=False, timeout=30
+        )
+    except subprocess.TimeoutExpired:
+        return False
+    return done.returncode == 0
 
 
 def main() -> int:
@@ -207,9 +228,16 @@ def main() -> int:
         + ", ".join(f"{name} {n}" for name, n in killed.items())
     )
     wait_reaped()
-    report(args.top)
-    print(f"\nOpening {BOX_URL}")
-    subprocess.run(["open", BOX_URL], check=False, timeout=30)
+    size, labels = report(args.top)
+    print(f"\nOpening {BOX_URL} in Chrome")
+    opened = open_box()
+    # The last line is for a caller to relay: OK or OVER, then the byte count.
+    if size > LIMIT:
+        print(f"OVER: {size} bytes; close: {', '.join(labels[:3])}")
+    elif opened:
+        print(f"OK: {size} bytes, Box opened")
+    else:
+        print(f"OK: {size} bytes, Box not opened; open {BOX_URL} in Chrome")
     return 0
 
 
