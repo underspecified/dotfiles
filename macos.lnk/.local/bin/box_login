@@ -25,6 +25,7 @@ longer, ps blocks, Box kills it after 10 s and counts the check as failed
 
 import argparse
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -38,6 +39,8 @@ FALCONCTL = "/Applications/Falcon.app/Contents/Resources/falconctl"
 FALCON_NAMES = {"falcond", "com.crowdstrike.falcon.Agent"}
 DEVICE_TRUST_NAME = "Box Device Trust"
 DEVICE_TRUST_BUNDLE = "com.box.Box-Device-Trust"
+# Leaked Apple helpers box_login kills before it measures. Add a name to kill it too.
+LEAKERS = ("LegacyImporterHost", "SetStoreUpdateService")
 
 
 @dataclass(slots=True)
@@ -98,6 +101,35 @@ def ensure_device_trust() -> None:
         return
     subprocess.run(["open", "-g", "-b", DEVICE_TRUST_BUNDLE], check=False, timeout=30)
     print("Box Device Trust: started")
+
+
+def is_leaker(p: Proc, me: int) -> bool:
+    return p.name in LEAKERS and p.uid == me and p.ppid == 1
+
+
+def kill_leakers(procs: dict[int, Proc]) -> dict[str, int]:
+    """SIGKILL the current user's launchd-parented copies of LEAKERS
+    (SetStoreUpdateService ignores SIGTERM). Returns kills per name."""
+    me = os.getuid()
+    killed = dict.fromkeys(LEAKERS, 0)
+    for p in procs.values():
+        if not is_leaker(p, me):
+            continue
+        try:
+            os.kill(p.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            continue  # already gone
+        killed[p.name] += 1
+    return killed
+
+
+def wait_reaped(tries: int = 10) -> None:
+    """Killed copies stay in ps until launchd reaps them; don't measure them."""
+    me = os.getuid()
+    for _ in range(tries):
+        if not any(is_leaker(p, me) for p in processes().values()):
+            return
+        time.sleep(0.2)
 
 
 def cwd_of(pid: int) -> str:
@@ -169,6 +201,12 @@ def main() -> int:
     args = parser.parse_args()
     ensure_falcon()
     ensure_device_trust()
+    killed = kill_leakers(processes())
+    print(
+        "Leaked helpers killed: "
+        + ", ".join(f"{name} {n}" for name, n in killed.items())
+    )
+    wait_reaped()
     report(args.top)
     print(f"\nOpening {BOX_URL}")
     subprocess.run(["open", BOX_URL], check=False, timeout=30)
