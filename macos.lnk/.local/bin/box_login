@@ -15,16 +15,27 @@ longer, ps blocks, Box kills it after 10 s and counts the check as failed
 
 1. Makes sure the CrowdStrike Falcon sensor is running (Box accepts the
    process names falcond and com.crowdstrike.falcon.Agent); loads it with
-   `sudo falconctl load` if not.
+   `sudo falconctl load` if not. With no terminal (a Claude session), it runs
+   `sudo -n` and never waits on a password: if that fails, it stops there
+   and the last line says to run box_login in Terminal.
 2. Makes sure Box Device Trust is running; Box can't check the Mac without it.
-3. Prints the size of `ps -axc` against the limit, then what to close, biggest
-   gain first: each Claude session with its helpers, each app with its
-   process tree, and repeated processes grouped by name.
-4. Opens the Box login page. Reload it after closing things.
+3. Kills (SIGKILL) the known leaked Apple helpers in LEAKERS: only copies the
+   current user owns whose parent is launchd. Nothing else is ever killed.
+4. Prints the size of `ps -axc` against the limit. When over, prints what to
+   close, biggest gain first: each Claude session with its helpers, each app
+   with its process tree, and repeated processes grouped by name.
+5. Opens the Box login page in Chrome. Reload it after closing things.
+
+The last line is for a caller to relay, one of:
+  OK: <bytes> bytes, Box opened
+  OK: <bytes> bytes, Box not opened; open <url> in Chrome
+  OVER: <bytes> bytes; close: <top 3>
+  FALCON: not running; run box_login in Terminal
 """
 
 import argparse
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -38,6 +49,8 @@ FALCONCTL = "/Applications/Falcon.app/Contents/Resources/falconctl"
 FALCON_NAMES = {"falcond", "com.crowdstrike.falcon.Agent"}
 DEVICE_TRUST_NAME = "Box Device Trust"
 DEVICE_TRUST_BUNDLE = "com.box.Box-Device-Trust"
+# Leaked Apple helpers box_login kills before it measures. Add a name to kill it too.
+LEAKERS = ("LegacyImporterHost", "SetStoreUpdateService")
 
 
 @dataclass(slots=True)
@@ -75,21 +88,36 @@ def running(names: set[str]) -> bool:
     return any(p.name in names for p in processes().values())
 
 
-def ensure_falcon() -> None:
+def ensure_falcon() -> bool:
+    """Returns False when the sensor is off and sudo can't ask for the
+    password, because there is no terminal (a Claude session runs us)."""
     if running(FALCON_NAMES):
         print("Falcon sensor: running")
-        return
-    print("Falcon sensor: not running; loading it (asks for your password)")
-    subprocess.run(["sudo", FALCONCTL, "load"], check=False, timeout=120)
+        return True
+    if sys.stdin.isatty():
+        print("Falcon sensor: not running; loading it (asks for your password)")
+        subprocess.run(["sudo", FALCONCTL, "load"], check=False, timeout=120)
+    else:
+        print("Falcon sensor: not running; loading it")
+        done = subprocess.run(
+            ["sudo", "-n", FALCONCTL, "load"], check=False, timeout=120
+        )
+        if done.returncode != 0:
+            print(
+                "Falcon sensor: sudo needs your password and there is no terminal "
+                "here. Run box_login in your own Terminal."
+            )
+            return False
     for _ in range(15):
         if running(FALCON_NAMES):
             print("Falcon sensor: running")
-            return
+            return True
         time.sleep(1)
     print(
         "Falcon sensor: STILL NOT RUNNING. Open Falcon.app, and allow its extension "
         "in System Settings > General > Login Items & Extensions."
     )
+    return True
 
 
 def ensure_device_trust() -> None:
@@ -98,6 +126,35 @@ def ensure_device_trust() -> None:
         return
     subprocess.run(["open", "-g", "-b", DEVICE_TRUST_BUNDLE], check=False, timeout=30)
     print("Box Device Trust: started")
+
+
+def is_leaker(p: Proc, me: int) -> bool:
+    return p.name in LEAKERS and p.uid == me and p.ppid == 1
+
+
+def kill_leakers(procs: dict[int, Proc]) -> dict[str, int]:
+    """SIGKILL the current user's launchd-parented copies of LEAKERS
+    (SetStoreUpdateService ignores SIGTERM). Returns kills per name."""
+    me = os.getuid()
+    killed: dict[str, int] = dict.fromkeys(LEAKERS, 0)
+    for p in procs.values():
+        if not is_leaker(p, me):
+            continue
+        try:
+            os.kill(p.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            continue  # already gone
+        killed[p.name] += 1
+    return killed
+
+
+def wait_reaped(tries: int = 10) -> None:
+    """Killed copies stay in ps until launchd reaps them; don't measure them."""
+    me = os.getuid()
+    for _ in range(tries):
+        if not any(is_leaker(p, me) for p in processes().values()):
+            return
+        time.sleep(0.2)
 
 
 def cwd_of(pid: int) -> str:
@@ -135,7 +192,9 @@ def group_processes(procs: dict[int, Proc]) -> list[Group]:
     return list(groups.values())
 
 
-def report(top: int) -> None:
+def report(top: int) -> tuple[int, list[str]]:
+    """Print the size of `ps -axc`, and what to close when it is over the
+    limit. Returns the size and, when over, the labels biggest first."""
     listing = subprocess.run(
         ["/bin/ps", "-axc"], check=True, capture_output=True, timeout=30
     ).stdout
@@ -147,11 +206,11 @@ def report(top: int) -> None:
     print(f"Process list: {size:,} of {LIMIT:,} bytes ({len(lines):,} processes)")
     if room >= 0:
         print(f"  OK: {room:,} bytes (about {room / avg:.0f} processes) to spare")
-    else:
-        print(
-            f"  OVER by {-room:,} bytes: close about {-room / avg + 1:.0f} processes "
-            "from the list below, then reload the Box page"
-        )
+        return size, []
+    print(
+        f"  OVER by {-room:,} bytes: close about {-room / avg + 1:.0f} processes "
+        "from the list below, then reload the Box page"
+    )
 
     groups = group_processes(processes())
     gains = [(sum(line_bytes.get(p, 0) for p in g.pids), g) for g in groups]
@@ -161,17 +220,46 @@ def report(top: int) -> None:
     for gain, g in gains[:top]:
         copies = f" (x{g.roots})" if g.roots > 1 else ""
         print(f"  {gain:>7,}  {len(g.pids):>5}  {g.label}{copies}")
+    return size, [g.label for _, g in gains]
+
+
+def open_box() -> bool:
+    """Open Box in Chrome. Never a bare `open`: the default handler is a picker."""
+    try:
+        done = subprocess.run(
+            ["open", "-a", "Google Chrome", BOX_URL], check=False, timeout=30
+        )
+    except subprocess.TimeoutExpired:
+        return False
+    return done.returncode == 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(
+        description=(__doc__ or "box_login").splitlines()[0]
+    )
     parser.add_argument("--top", type=int, default=15, help="rows to list")
     args = parser.parse_args()
-    ensure_falcon()
+    if not ensure_falcon():
+        print("FALCON: not running; run box_login in Terminal")
+        return 0
     ensure_device_trust()
-    report(args.top)
-    print(f"\nOpening {BOX_URL}")
-    subprocess.run(["open", BOX_URL], check=False, timeout=30)
+    killed = kill_leakers(processes())
+    print(
+        "Leaked helpers killed: "
+        + ", ".join(f"{name} {n}" for name, n in killed.items())
+    )
+    wait_reaped()
+    size, labels = report(args.top)
+    print(f"\nOpening {BOX_URL} in Chrome")
+    opened = open_box()
+    # The last line is for a caller to relay: OK or OVER, then the byte count.
+    if size > LIMIT:
+        print(f"OVER: {size} bytes; close: {', '.join(labels[:3])}")
+    elif opened:
+        print(f"OK: {size} bytes, Box opened")
+    else:
+        print(f"OK: {size} bytes, Box not opened; open {BOX_URL} in Chrome")
     return 0
 
 
