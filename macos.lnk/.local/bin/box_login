@@ -15,7 +15,9 @@ longer, ps blocks, Box kills it after 10 s and counts the check as failed
 
 1. Makes sure the CrowdStrike Falcon sensor is running (Box accepts the
    process names falcond and com.crowdstrike.falcon.Agent); loads it with
-   `sudo falconctl load` if not.
+   `sudo falconctl load` if not. With no terminal (a Claude session), it runs
+   `sudo -n` and never waits on a password: if that fails, it stops there
+   and the last line says to run box_login in Terminal.
 2. Makes sure Box Device Trust is running; Box can't check the Mac without it.
 3. Kills (SIGKILL) the known leaked Apple helpers in LEAKERS: only copies the
    current user owns whose parent is launchd. Nothing else is ever killed.
@@ -28,6 +30,7 @@ The last line is for a caller to relay, one of:
   OK: <bytes> bytes, Box opened
   OK: <bytes> bytes, Box not opened; open <url> in Chrome
   OVER: <bytes> bytes; close: <top 3>
+  FALCON: not running; run box_login in Terminal
 """
 
 import argparse
@@ -85,21 +88,36 @@ def running(names: set[str]) -> bool:
     return any(p.name in names for p in processes().values())
 
 
-def ensure_falcon() -> None:
+def ensure_falcon() -> bool:
+    """Returns False when the sensor is off and sudo can't ask for the
+    password, because there is no terminal (a Claude session runs us)."""
     if running(FALCON_NAMES):
         print("Falcon sensor: running")
-        return
-    print("Falcon sensor: not running; loading it (asks for your password)")
-    subprocess.run(["sudo", FALCONCTL, "load"], check=False, timeout=120)
+        return True
+    if sys.stdin.isatty():
+        print("Falcon sensor: not running; loading it (asks for your password)")
+        subprocess.run(["sudo", FALCONCTL, "load"], check=False, timeout=120)
+    else:
+        print("Falcon sensor: not running; loading it")
+        done = subprocess.run(
+            ["sudo", "-n", FALCONCTL, "load"], check=False, timeout=120
+        )
+        if done.returncode != 0:
+            print(
+                "Falcon sensor: sudo needs your password and there is no terminal "
+                "here. Run box_login in your own Terminal."
+            )
+            return False
     for _ in range(15):
         if running(FALCON_NAMES):
             print("Falcon sensor: running")
-            return
+            return True
         time.sleep(1)
     print(
         "Falcon sensor: STILL NOT RUNNING. Open Falcon.app, and allow its extension "
         "in System Settings > General > Login Items & Extensions."
     )
+    return True
 
 
 def ensure_device_trust() -> None:
@@ -118,7 +136,7 @@ def kill_leakers(procs: dict[int, Proc]) -> dict[str, int]:
     """SIGKILL the current user's launchd-parented copies of LEAKERS
     (SetStoreUpdateService ignores SIGTERM). Returns kills per name."""
     me = os.getuid()
-    killed = dict.fromkeys(LEAKERS, 0)
+    killed: dict[str, int] = dict.fromkeys(LEAKERS, 0)
     for p in procs.values():
         if not is_leaker(p, me):
             continue
@@ -217,10 +235,14 @@ def open_box() -> bool:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(
+        description=(__doc__ or "box_login").splitlines()[0]
+    )
     parser.add_argument("--top", type=int, default=15, help="rows to list")
     args = parser.parse_args()
-    ensure_falcon()
+    if not ensure_falcon():
+        print("FALCON: not running; run box_login in Terminal")
+        return 0
     ensure_device_trust()
     killed = kill_leakers(processes())
     print(

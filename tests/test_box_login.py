@@ -71,6 +71,8 @@ class FakeMac:
             out = self.axc()
         elif cmd[0] == "sudo":
             rc = self.sudo_rc
+            if rc == 0:  # falconctl load starts the sensor
+                self.procs[FALCON[0]] = FALCON
         elif cmd[0] == "open":
             rc = self.open_rc
         else:
@@ -143,17 +145,30 @@ def test_open_names_chrome(box, monkeypatch, capsys):
 
 def test_piled_up_helpers_killed_then_ok(box, monkeypatch, capsys):
     helpers = [
-        (1000 + i, 1, ME, "/S/L/LegacyImporterHost.appex/Contents/MacOS/LegacyImporterHost")
+        (
+            1000 + i,
+            1,
+            ME,
+            "/S/L/LegacyImporterHost.appex/Contents/MacOS/LegacyImporterHost",
+        )
         for i in range(1300)
     ] + [
-        (5000 + i, 1, ME, "/S/L/SetStoreUpdateService.xpc/Contents/MacOS/SetStoreUpdateService")
+        (
+            5000 + i,
+            1,
+            ME,
+            "/S/L/SetStoreUpdateService.xpc/Contents/MacOS/SetStoreUpdateService",
+        )
         for i in range(700)
     ]
     fake = FakeMac([FALCON, DEVICE_TRUST, *helpers, *apps("Slack", 50, 9000)])
     assert len(fake.axc()) > box.LIMIT
     lines = run_main(box, monkeypatch, capsys, fake)
     assert len(fake.kills) == 2000
-    assert "Leaked helpers killed: LegacyImporterHost 1300, SetStoreUpdateService 700" in lines
+    assert (
+        "Leaked helpers killed: LegacyImporterHost 1300, SetStoreUpdateService 700"
+        in lines
+    )
     assert not any(ln.startswith("Close to free") for ln in lines)
     m = re.fullmatch(r"OK: (\d+) bytes, Box opened", lines[-1])
     assert m and int(m[1]) == len(fake.axc()) <= box.LIMIT
@@ -185,3 +200,33 @@ def test_failed_open_says_not_opened(box, monkeypatch, capsys):
         lines[-1],
     )
     assert m
+
+
+LEAKED = (
+    70,
+    1,
+    ME,
+    "/S/L/SetStoreUpdateService.xpc/Contents/MacOS/SetStoreUpdateService",
+)
+
+
+def test_no_tty_never_waits_on_sudo(box, monkeypatch, capsys):
+    fake = FakeMac([DEVICE_TRUST, LEAKED], sudo_rc=1, tty=False)
+    lines = run_main(box, monkeypatch, capsys, fake)
+    assert [c for c in fake.calls if c[0] == "sudo"] == [
+        ["sudo", "-n", box.FALCONCTL, "load"]
+    ]
+    assert any("Terminal" in ln for ln in lines[:-1])
+    assert lines[-1] == "FALCON: not running; run box_login in Terminal"
+    assert fake.kills == []
+    assert not [c for c in fake.calls if box.BOX_URL in c]
+
+
+def test_tty_keeps_password_prompt(box, monkeypatch, capsys):
+    fake = FakeMac([DEVICE_TRUST], tty=True)
+    lines = run_main(box, monkeypatch, capsys, fake)
+    assert [c for c in fake.calls if c[0] == "sudo"] == [
+        ["sudo", box.FALCONCTL, "load"]
+    ]
+    assert "Falcon sensor: running" in lines
+    assert re.fullmatch(r"OK: \d+ bytes, Box opened", lines[-1])
