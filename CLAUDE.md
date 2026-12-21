@@ -36,6 +36,7 @@ System settings, Claude skills, hooks, hookify rules, MCP configs, dotfiles. **L
   - `migrate_seat` (`macos.lnk/.local/bin`) made the moves. It is a dry run unless `--apply`, and `--rollback <slug>` undoes a swap.
   - The moved infra's cloud copies are renamed `*.migrated`. Delete them after 12/26.
   - Paper repos in `~/git` back up to Overleaf only.
+- **Little Snitch's settings live in `private/littlesnitch/model.json`** (#69), never in this public repo. `snitch_pull` saves them stripped and prints the diff, which you review and commit in `private/`. `snitch_push` applies them after showing the diff and asking. Both run as Eric and use sudo only for the `littlesnitch` CLI, which needs "Allow access via Terminal" on. Never put an export, or a name from one, in this repo.
 - Don't use the legacy `setup.sh`; use `lnk`. The shell is zsh with `ZDOTDIR=~/.config/zsh`.
 
 ## Manifests
