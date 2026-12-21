@@ -8,6 +8,8 @@ Run: uv run --with pytest pytest tests/test_snitch_sync.py -v
 
 import copy
 import importlib.util
+import json
+import subprocess
 import sys
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -400,3 +402,291 @@ def test_diff_cuts_long_values(sync):
     assert line.startswith("codeRequirements.com.fake.app.requirement: ")
     assert len(line) < 250
     assert line.endswith("…")
+
+
+# --- snitch_pull / snitch_push -----------------------------------------------
+
+REAL_RUN = subprocess.run
+
+
+class FakeSnitch:
+    """Stands in for `sudo littlesnitch`, and runs git for real.
+
+    export-model prints `live`. restore-model loads its file the way Little
+    Snitch does (measured 12/19): a switched-off entry that no loaded list
+    holds is dropped, then an active list with no rule downloads from
+    `catalog`. Keys in `pinned` are globalDefaults a restore can't change.
+    """
+
+    def __init__(self, sync, live: dict, *, catalog=None, pinned=None):
+        self.sync, self.live = sync, live
+        self.catalog = (
+            {NEW_URL: ["only-in-new.example", "other-new.example"]}
+            if catalog is None
+            else catalog
+        )
+        self.pinned = pinned or {}
+        self.exports = 0
+        self.restores: list[dict] = []
+
+    def run(self, cmd, **kwargs):
+        if cmd[0] == "git":
+            return REAL_RUN(cmd, **kwargs)
+        assert cmd[:2] == ["sudo", self.sync.CLI], cmd
+        if cmd[2] == "export-model":
+            self.exports += 1
+            return subprocess.CompletedProcess(
+                cmd, 0, stdout=json.dumps(self.live).encode()
+            )
+        assert cmd[2:4] == ["restore-model", "-t"], cmd
+        model = json.loads(Path(cmd[4]).read_text())
+        self.restores.append(copy.deepcopy(model))
+        self.live = self.load(model)
+        return subprocess.CompletedProcess(cmd, 0, stdout=b"")
+
+    def load(self, model: dict) -> dict:
+        listed = {
+            name
+            for rule in model["rules"]
+            for names in (rule.get("remote-list") or {}).values()
+            for name in names
+        }
+        for key in ("disabledDomainsInLists", "disabledHostNamesInLists"):
+            model[key] = [n for n in model.get(key, []) if n in listed]
+        model["globalDefaults"].update(self.pinned)
+        for key, group in model["groups"].items():
+            url = group.get("loadFromURL")
+            has_rule = any(
+                r.get("group") == key and r.get("remote") == "list"
+                for r in model["rules"]
+            )
+            if group.get("isActive") and url in self.catalog and not has_rule:
+                remote_list = {"domainNames": self.catalog[url]}
+                model["rules"].append(
+                    {
+                        "action": "deny",
+                        "group": key,
+                        "remote": "list",
+                        "remote-list": remote_list,
+                    }
+                )
+                group["lastSuccessfulUpdate"] = "2026-12-21T00:00:00Z"
+        return model
+
+
+@pytest.fixture
+def home(sync, tmp_path, monkeypatch):
+    """A fake CLI path, a fake TMPDIR, SNITCH_DIR under tmp_path/repo, not root."""
+    cli = tmp_path / "littlesnitch"
+    cli.touch()
+    monkeypatch.setattr(sync, "CLI", str(cli))
+    monkeypatch.setattr(sync.os, "geteuid", lambda: 501)
+    monkeypatch.setattr(sync.time, "sleep", lambda _s: None)
+    monkeypatch.setenv("SNITCH_DIR", str(tmp_path / "repo/littlesnitch"))
+    (tmp_path / "tmp").mkdir()
+    monkeypatch.setattr(sync.tempfile, "tempdir", str(tmp_path / "tmp"))
+    return tmp_path
+
+
+def run(sync, monkeypatch, fake: FakeSnitch, *argv: str, answer: str = "y") -> int:
+    monkeypatch.setattr(sync.subprocess, "run", fake.run)
+    monkeypatch.setattr(sys, "argv", [f"/fake/bin/{argv[0]}", *argv[1:]])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": answer)
+    return sync.main()
+
+
+def save(home: Path, model: dict) -> Path:
+    path = home / "repo/littlesnitch/model.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(model))
+    return path
+
+
+def git(repo: Path, *args: str) -> None:
+    repo.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        "git",
+        "-C",
+        str(repo),
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "commit.gpgsign=false",
+        *args,
+    ]
+    REAL_RUN(cmd, check=True, capture_output=True, timeout=60)
+
+
+def backups(home: Path) -> list[Path]:
+    return sorted((home / "tmp").glob("snitch_push.*/backup.json"))
+
+
+def test_pull_writes_model_json_for_eric_only(sync, home, monkeypatch, capsys):
+    fake = FakeSnitch(sync, live_model())
+    assert run(sync, monkeypatch, fake, "snitch_pull") == 0
+    path = home / "repo/littlesnitch/model.json"
+    assert path.read_text() == sync.dump(sync.strip(live_model()))
+    assert path.stat().st_mode & 0o777 == 0o600
+    out = capsys.readouterr().out
+    assert f"{path}: written" in out
+    assert "not in a git repo" in out
+
+
+def test_pull_twice_gives_no_diff(sync, home, monkeypatch, capsys):
+    git(home / "repo", "init", "-q")
+    fake = FakeSnitch(sync, live_model())
+    run(sync, monkeypatch, fake, "snitch_pull")
+    assert "new: not committed yet" in capsys.readouterr().out
+    git(home / "repo", "add", "littlesnitch/model.json")
+    git(
+        home / "repo",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-qm",
+        "snitch",
+    )
+    fake.live["rules"].reverse()
+    app_rule(fake.live)["useCount"] = 50
+    run(sync, monkeypatch, fake, "snitch_pull")
+    out = capsys.readouterr().out
+    assert "unchanged since the last pull" in out
+    assert "no diff against the last commit" in out
+
+
+def test_pull_shows_a_change_against_the_last_commit(sync, home, monkeypatch, capsys):
+    git(home / "repo", "init", "-q")
+    fake = FakeSnitch(sync, live_model())
+    run(sync, monkeypatch, fake, "snitch_pull")
+    git(home / "repo", "add", "littlesnitch/model.json")
+    git(
+        home / "repo",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-qm",
+        "snitch",
+    )
+    del fake.live["groups"]["bbbbbb"]["isActive"]
+    capsys.readouterr()
+    run(sync, monkeypatch, fake, "snitch_pull")
+    out = capsys.readouterr().out
+    assert "updated" in out
+    assert '-      "isActive": true,' in out
+
+
+@pytest.mark.parametrize("argv", [["snitch_pull"], ["snitch_push"]])
+def test_refuses_to_run_as_root(sync, home, monkeypatch, capsys, argv):
+    monkeypatch.setattr(sync.os, "geteuid", lambda: 0)
+    fake = FakeSnitch(sync, live_model())
+    assert run(sync, monkeypatch, fake, *argv) == 1
+    assert "as yourself" in capsys.readouterr().err
+    assert fake.exports == 0
+
+
+def test_push_dry_run_prints_the_diff_and_restores_nothing(
+    sync, home, monkeypatch, capsys
+):
+    saved = sync.strip(live_model())
+    del saved["groups"]["bbbbbb"]["isActive"]
+    save(home, saved)
+    fake = FakeSnitch(sync, live_model())
+    assert run(sync, monkeypatch, fake, "snitch_push", "--dry-run") == 0
+    assert 'group "Fake Hosts": isActive: true → (none)' in capsys.readouterr().out
+    assert fake.restores == []
+    assert backups(home) == []
+
+
+def test_push_with_no_diff_restores_nothing(sync, home, monkeypatch, capsys):
+    save(home, sync.strip(live_model()))
+    fake = FakeSnitch(sync, live_model())
+    assert run(sync, monkeypatch, fake, "snitch_push") == 0
+    assert "No diff" in capsys.readouterr().out
+    assert fake.restores == []
+
+
+def test_push_declined_restores_nothing(sync, home, monkeypatch, capsys):
+    saved = sync.strip(live_model())
+    saved["globalDefaults"]["networkFilterEnabled"] = False
+    save(home, saved)
+    fake = FakeSnitch(sync, live_model())
+    assert run(sync, monkeypatch, fake, "snitch_push", answer="") == 0
+    assert "Nothing changed." in capsys.readouterr().out
+    assert fake.restores == []
+
+
+def test_push_backs_up_applies_and_checks(sync, home, monkeypatch, capsys):
+    saved = sync.strip(live_model())
+    saved["disabledDomainsInLists"].remove("zeta.example")
+    saved["globalDefaults"]["networkFilterEnabled"] = False
+    save(home, saved)
+    fake = FakeSnitch(sync, live_model())
+    assert run(sync, monkeypatch, fake, "snitch_push") == 0
+    out = capsys.readouterr().out
+    (backup,) = backups(home)
+    assert json.loads(backup.read_text()) == live_model()
+    assert backup.stat().st_mode & 0o777 == 0o600
+    assert f"restore-model -t {backup}" in out
+    assert len(fake.restores) == 1
+    assert sync.diff(fake.live, saved) == []
+    assert (
+        list_rule(fake.live, "aaaaaa")["remote-list"]
+        == list_rule(live_model(), "aaaaaa")["remote-list"]
+    )
+    assert "matches" in out
+
+
+def test_push_restores_twice_for_a_new_list(sync, home, monkeypatch, capsys):
+    save(home, new_list(sync))
+    fake = FakeSnitch(sync, live_model())
+    assert run(sync, monkeypatch, fake, "snitch_push") == 0
+    assert len(fake.restores) == 2
+    assert all(r.get("group") != "eeeeee" for r in fake.restores[0]["rules"])
+    assert "only-in-new.example" in fake.live["disabledDomainsInLists"]
+    assert "matches" in capsys.readouterr().out
+
+
+def test_push_says_which_list_never_downloaded(sync, home, monkeypatch, capsys):
+    save(home, new_list(sync))
+    fake = FakeSnitch(sync, live_model(), catalog={})
+    assert run(sync, monkeypatch, fake, "snitch_push") == 1
+    out = capsys.readouterr().out
+    assert 'list "Fake New" has not downloaded' in out
+    assert "still differs: disabledDomainsInLists: + only-in-new.example" in out
+
+
+def test_push_reports_what_did_not_stick(sync, home, monkeypatch, capsys):
+    saved = sync.strip(live_model())
+    saved["globalDefaults"]["networkFilterEnabled"] = False
+    save(home, saved)
+    fake = FakeSnitch(sync, live_model(), pinned={"networkFilterEnabled": True})
+    assert run(sync, monkeypatch, fake, "snitch_push") == 1
+    out = capsys.readouterr().out
+    assert "still differs: globalDefaults.networkFilterEnabled: true → false" in out
+
+
+def test_push_without_a_saved_copy(sync, home, monkeypatch, capsys):
+    fake = FakeSnitch(sync, live_model())
+    assert run(sync, monkeypatch, fake, "snitch_push") == 1
+    assert "run snitch_pull first" in capsys.readouterr().err
+    assert fake.exports == 0
+
+
+def test_push_stops_on_an_unexpected_layout(sync, home, monkeypatch, capsys):
+    save(home, sync.strip(live_model()))
+    live = live_model()
+    live["groups"]["not-six"] = live["groups"].pop("cccccc")
+    fake = FakeSnitch(sync, live)
+    assert run(sync, monkeypatch, fake, "snitch_push") == 1
+    assert "6-letter" in capsys.readouterr().err
+    assert fake.restores == []
+
+
+def test_another_name_is_refused(sync, home, monkeypatch, capsys):
+    fake = FakeSnitch(sync, live_model())
+    assert run(sync, monkeypatch, fake, "snitch_sync") == 2
+    assert "snitch_pull or snitch_push" in capsys.readouterr().err

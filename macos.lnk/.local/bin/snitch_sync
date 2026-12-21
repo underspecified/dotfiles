@@ -29,9 +29,18 @@ Run it as yourself: only the littlesnitch calls use sudo, so the files it
 writes stay yours. Little Snitch's "Allow access via Terminal" must be on.
 """
 
+import argparse
 import copy
 import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
 from collections.abc import Mapping
+from pathlib import Path
 
 # Fields Little Snitch changes with no user change (dotfiles#69).
 VOLATILE_TOP = (
@@ -85,7 +94,9 @@ def is_list_rule(rule: Mapping) -> bool:
 
 
 def strip_rule(rule: Mapping) -> dict:
-    return _drop(rule, COUNTERS + (DOWNLOADED if is_list_rule(rule) else ("remote-list",)))
+    return _drop(
+        rule, COUNTERS + (DOWNLOADED if is_list_rule(rule) else ("remote-list",))
+    )
 
 
 def rule_key(rule: Mapping) -> str:
@@ -100,7 +111,9 @@ def strip(model: Mapping) -> dict:
         out["globalDefaults"] = _drop(out["globalDefaults"], VOLATILE_GLOBAL)
     if isinstance(out.get("users"), list):
         users = [
-            {**u, "defaults": _drop(u["defaults"], VOLATILE_USER)} if "defaults" in u else dict(u)
+            {**u, "defaults": _drop(u["defaults"], VOLATILE_USER)}
+            if "defaults" in u
+            else dict(u)
             for u in out["users"]
         ]
         out["users"] = sorted(users, key=lambda u: _json(u.get("uid")))
@@ -109,7 +122,8 @@ def strip(model: Mapping) -> dict:
     if isinstance(out.get("rules"), list):
         rules = [strip_rule(r) for r in out["rules"]]
         out["rules"] = sorted(
-            rules, key=lambda r: (r.get("group") or "", r.get("process") or "", _json(r))
+            rules,
+            key=lambda r: (r.get("group") or "", r.get("process") or "", _json(r)),
         )
     for key in UNORDERED:
         if isinstance(out.get(key), list):
@@ -152,7 +166,9 @@ def merge(live: Mapping, saved: Mapping) -> tuple[dict, list[dict]]:
             _carry(user["defaults"], src.get("defaults") or {}, VOLATILE_USER)
 
     live_groups = live.get("groups") or {}
-    by_url = {g["loadFromURL"]: k for k, g in live_groups.items() if g.get("loadFromURL")}
+    by_url = {
+        g["loadFromURL"]: k for k, g in live_groups.items() if g.get("loadFromURL")
+    }
     live_key = {}  # saved group key → the live group it continues
     for key, group in (out.get("groups") or {}).items():
         url = group.get("loadFromURL")
@@ -225,7 +241,9 @@ def rule_label(rule: Mapping, names: Mapping[str, str]) -> str:
     else:
         target = next(
             (
-                rule[k] if isinstance(rule[k], str) else ", ".join(map(_scalar, rule[k]))
+                rule[k]
+                if isinstance(rule[k], str)
+                else ", ".join(map(_scalar, rule[k]))
                 for k in ("remote-hosts", "remote-domains", "remote-addresses")
                 if rule.get(k)
             ),
@@ -260,8 +278,271 @@ def diff(a: Mapping, b: Mapping) -> list[str]:
     lines += sorted(f"- rule {rule_label(ra[k], names)}" for k in ra.keys() - rb.keys())
     lines += sorted(f"+ rule {rule_label(rb[k], names)}" for k in rb.keys() - ra.keys())
 
-    rest_a, rest_b = _drop(a, ("groups", "rules", *EXCEPTIONS)), _drop(b, ("groups", "rules", *EXCEPTIONS))
+    rest_a, rest_b = (
+        _drop(a, ("groups", "rules", *EXCEPTIONS)),
+        _drop(b, ("groups", "rules", *EXCEPTIONS)),
+    )
     for side in (rest_a, rest_b):
         if isinstance(side.get("users"), list):
             side["users"] = {f"uid={_scalar(u.get('uid'))}": u for u in side["users"]}
     return lines + _walk(rest_a, rest_b, "")
+
+
+# --- the commands ------------------------------------------------------------
+
+CLI = "/Applications/Little Snitch.app/Contents/Components/littlesnitch"
+MODEL = "model.json"
+POLL_SECONDS, POLLS = 10, 30  # wait up to 5 min for a new list to download
+GROUP_KEY = re.compile(r"[A-Za-z]{6}")
+
+
+class SnitchError(Exception):
+    """A refusal or a failed step: main prints it and exits 1."""
+
+
+def snitch_dir() -> Path:
+    return Path(
+        os.environ.get("SNITCH_DIR") or "~/.config/lnk/private/littlesnitch"
+    ).expanduser()
+
+
+def preflight() -> None:
+    if os.geteuid() == 0:
+        raise SnitchError(
+            "run it as yourself, not under sudo: it uses sudo only for littlesnitch,"
+            " so the files it writes stay yours"
+        )
+    if not Path(CLI).exists():
+        raise SnitchError(f"no Little Snitch CLI at {CLI}")
+
+
+def littlesnitch(*args: str) -> bytes:
+    """`sudo littlesnitch <args>`; returns its stdout."""
+    try:
+        proc = subprocess.run(
+            ["sudo", CLI, *args], stdout=subprocess.PIPE, check=False, timeout=600
+        )
+    except subprocess.TimeoutExpired as err:
+        raise SnitchError(f"littlesnitch {args[0]} took over 10 min") from err
+    if proc.returncode != 0:
+        raise SnitchError(
+            f"littlesnitch {args[0]} failed (exit {proc.returncode})."
+            " Is 'Allow access via Terminal' on in Little Snitch?"
+        )
+    return proc.stdout or b""
+
+
+def check_layout(model: object, what: str) -> dict:
+    """Stops before any change if the model isn't laid out as measured 12/19."""
+    if not isinstance(model, dict):
+        raise SnitchError(f"{what} is not a JSON object")
+    groups, rules = model.get("groups"), model.get("rules")
+    if not isinstance(groups, dict) or not all(GROUP_KEY.fullmatch(k) for k in groups):
+        raise SnitchError(
+            f"{what}: .groups is not keyed by 6-letter ids. Little Snitch's format"
+            " may have changed; stopped before any change."
+        )
+    if not isinstance(rules, list) or not all(isinstance(r, dict) for r in rules):
+        raise SnitchError(
+            f"{what}: .rules is not a list of rules. Little Snitch's format may have"
+            " changed; stopped before any change."
+        )
+    return model
+
+
+def export() -> tuple[dict, bytes]:
+    """The live model, and the export's bytes as printed."""
+    raw = littlesnitch("export-model")
+    try:
+        model = json.loads(raw)
+    except json.JSONDecodeError as err:
+        raise SnitchError("export-model printed no JSON") from err
+    return check_layout(model, "the live export"), raw
+
+
+def write_private(path: Path, data: str | bytes) -> None:
+    """Writes `path`, mode 0600, through a temp file and a rename."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data.encode() if isinstance(data, str) else data)
+        os.replace(tmp, path)
+    except OSError:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def git(folder: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(folder), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+
+def git_report(folder: Path) -> str:
+    if git(folder, "rev-parse", "--is-inside-work-tree").returncode != 0:
+        return "not in a git repo: nothing to diff against"
+    if git(folder, "cat-file", "-e", f"HEAD:./{MODEL}").returncode != 0:
+        return "new: not committed yet"
+    out = git(folder, "--no-pager", "diff", "HEAD", "--", MODEL).stdout
+    return out.rstrip("\n") or "no diff against the last commit"
+
+
+def pull() -> int:
+    """Little Snitch → model.json, then its diff against the last commit."""
+    preflight()
+    model, _ = export()
+    text = dump(strip(model))
+    folder = snitch_dir()
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = folder / MODEL
+    old = path.read_text() if path.exists() else None
+    write_private(path, text)
+    if old is None:
+        state = "written"
+    else:
+        state = "unchanged since the last pull" if old == text else "updated"
+    print(f"{path}: {state}")
+    print(git_report(folder))
+    return 0
+
+
+def confirm() -> bool:
+    try:
+        answer = input("Apply? [y/N] ")
+    except EOFError:
+        return False
+    return answer.strip().lower() in ("y", "yes")
+
+
+def restore(path: Path, model: Mapping) -> None:
+    write_private(path, json.dumps(model, ensure_ascii=False))
+    print(f"Restoring {path.name}")
+    # -t: if Terminal access is on now, keep it on whatever the file says.
+    littlesnitch("restore-model", "-t", str(path))
+
+
+def downloaded(live: Mapping, url: str) -> bool:
+    keys = {
+        k
+        for k, g in live["groups"].items()
+        if g.get("loadFromURL") == url and g.get("lastSuccessfulUpdate")
+    }
+    return any(
+        is_list_rule(r)
+        and r.get("group") in keys
+        and any((r.get("remote-list") or {}).values())
+        for r in live["rules"]
+    )
+
+
+def wait_for(new: list[dict]) -> dict:
+    """The live model once each new active list has downloaded, or at the timeout."""
+    waiting = [n for n in new if n["active"]]
+    if waiting:
+        names = ", ".join(f'"{n["name"]}"' for n in waiting)
+        print(
+            f"Waiting up to {POLLS * POLL_SECONDS} s for new lists to download: {names}"
+        )
+    live, _ = export()
+    tries = 0
+    while (waiting := [n for n in waiting if not downloaded(live, n["url"])]) and (
+        tries < POLLS
+    ):
+        time.sleep(POLL_SECONDS)
+        live, _ = export()
+        tries += 1
+    for n in waiting:
+        print(
+            f'list "{n["name"]}" has not downloaded after {POLLS * POLL_SECONDS} s;'
+            " its switched-off entries may not stick"
+        )
+    return live
+
+
+def push(dry_run: bool) -> int:
+    """model.json → Little Snitch.
+
+    1. Exports the live model and diffs its settings against model.json.
+       No diff: says so and restores nothing. --dry-run: prints the diff, stops.
+    2. Saves the export as a backup in a new private folder under $TMPDIR and
+       prints how to restore it, then the diff, and asks.
+    3. Restores merge(live, saved). A new list has no entries yet, and a
+       restore drops a switched-off entry no loaded list holds, so it waits
+       for new lists to download and restores a second time.
+    4. Exports again and prints each setting that still differs (exit 1).
+    """
+    preflight()
+    path = snitch_dir() / MODEL
+    if not path.exists():
+        raise SnitchError(f"no saved copy at {path}: run snitch_pull first")
+    try:
+        saved = check_layout(json.loads(path.read_text()), str(path))
+    except json.JSONDecodeError as err:
+        raise SnitchError(f"{path} is not valid JSON: {err}") from err
+    live, raw = export()
+    changes = diff(live, saved)
+    if not changes:
+        print(f"No diff: Little Snitch already matches {path}. Nothing restored.")
+        return 0
+    work = None
+    if not dry_run:
+        work = Path(tempfile.mkdtemp(prefix="snitch_push."))
+        backup = work / "backup.json"
+        write_private(backup, raw)
+        print(f"Backup of the current setup: {backup}")
+        print(
+            f"To undo: {shlex.join(['sudo', CLI, 'restore-model', '-t', str(backup)])}"
+        )
+    print(f"Changes, Little Snitch → {path}:")
+    for line in changes:
+        print(f"  {line}")
+    if work is None:
+        return 0
+    if not confirm():
+        print("Nothing changed.")
+        return 0
+
+    merged, new = merge(live, saved)
+    restore(work / "pass1.json", merged)
+    if new:
+        merged, _ = merge(wait_for(new), saved)
+        restore(work / "pass2.json", merged)
+
+    left = diff(export()[0], saved)
+    for line in left:
+        print(f"still differs: {line}")
+    if left:
+        return 1
+    print(f"Little Snitch matches {path}.")
+    return 0
+
+
+def main() -> int:
+    name = Path(sys.argv[0]).name
+    if name not in ("snitch_pull", "snitch_push"):
+        print("run it as snitch_pull or snitch_push", file=sys.stderr)
+        return 2
+    parser = argparse.ArgumentParser(
+        prog=name,
+        description="Little Snitch → model.json"
+        if name == "snitch_pull"
+        else "model.json → Little Snitch",
+    )
+    if name == "snitch_push":
+        parser.add_argument(
+            "--dry-run", action="store_true", help="print the diff and stop"
+        )
+    args = parser.parse_args()
+    try:
+        return push(args.dry_run) if name == "snitch_push" else pull()
+    except SnitchError as err:
+        print(f"{name}: {err}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
