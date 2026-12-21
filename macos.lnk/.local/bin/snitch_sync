@@ -3,27 +3,31 @@
 # requires-python = ">=3.12"
 # dependencies = []
 # ///
-"""Usage: snitch_pull
-       snitch_push [--dry-run]
+"""Usage: snitch_export
+       snitch_import [--dry-run]
 Output: plain text on stdout, errors on stderr. Exit 1 on an error, or when
-snitch_push finds Little Snitch still differs from model.json after a restore.
+snitch_import finds Little Snitch still differs from model.json after a
+restore.
 
-Keeps Little Snitch 7's settings in git (dotfiles#69). This file is both
-commands: snitch_pull and snitch_push are links to it, and the name it is run
-by picks the mode.
+Keeps Little Snitch 7's settings in the private repo (dotfiles#69, #71). This
+file is both commands: snitch_export and snitch_import are links to it, and
+the name it is run by picks the mode. Neither calls git: committing, pushing
+and pulling the private repo stay yours, so each command is one step.
 
-snitch_pull: exports the live model, strips it, writes
-${SNITCH_DIR:-~/.config/lnk/private/littlesnitch}/model.json and prints its
-diff against the last commit. It never commits.
+Both work in ${SNITCH_DIR:-~/.config/lnk/private/littlesnitch}, which must
+already exist: a missing folder means the private repo isn't cloned, and they
+refuse rather than write into the public lnk tree around it.
 
-snitch_push: applies model.json to the running Little Snitch, after printing
-the diff and asking. See push() for the steps.
+snitch_export: exports the live model, strips it, and writes model.json.
+
+snitch_import: applies model.json to the running Little Snitch, after printing
+the diff and asking. See import_cmd() for the steps.
 
 Strip drops what isn't a setting: the per-domain hit counts (a browsing
 trail), every downloaded list entry (Little Snitch downloads them again), and
 the fields that change with no user change (measured on two exports 12/20,
 plus the daily list-update fields). It sorts what has no meaningful order, so
-two pulls with no change in between give the same bytes.
+two exports with no change in between give the same bytes.
 
 Run it as yourself: only the littlesnitch calls use sudo, so the files it
 writes stay yours. Little Snitch's "Allow access via Terminal" must be on.
@@ -326,9 +330,13 @@ class SnitchError(Exception):
 
 
 def snitch_dir() -> Path:
-    return Path(
+    """SNITCH_DIR, which must exist: no folder means no private clone."""
+    folder = Path(
         os.environ.get("SNITCH_DIR") or "~/.config/lnk/private/littlesnitch"
     ).expanduser()
+    if not folder.is_dir():
+        raise SnitchError(f"no {folder}: is the private repo cloned?")
+    return folder
 
 
 def preflight() -> None:
@@ -397,41 +405,19 @@ def write_private(path: Path, data: str | bytes) -> None:
         raise
 
 
-def git(folder: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", "-C", str(folder), *args],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=60,
-    )
-
-
-def git_report(folder: Path) -> str:
-    if git(folder, "rev-parse", "--is-inside-work-tree").returncode != 0:
-        return "not in a git repo: nothing to diff against"
-    if git(folder, "cat-file", "-e", f"HEAD:./{MODEL}").returncode != 0:
-        return "new: not committed yet"
-    out = git(folder, "--no-pager", "diff", "HEAD", "--", MODEL).stdout
-    return out.rstrip("\n") or "no diff against the last commit"
-
-
-def pull() -> int:
-    """Little Snitch → model.json, then its diff against the last commit."""
+def export_cmd() -> int:
+    """Little Snitch → model.json. Says written, updated or unchanged."""
     preflight()
+    path = snitch_dir() / MODEL
     model, _ = export()
     text = dump(strip(model))
-    folder = snitch_dir()
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path = folder / MODEL
     old = path.read_text() if path.exists() else None
     write_private(path, text)
     if old is None:
         state = "written"
     else:
-        state = "unchanged since the last pull" if old == text else "updated"
+        state = "unchanged" if old == text else "updated"
     print(f"{path}: {state}")
-    print(git_report(folder))
     return 0
 
 
@@ -488,7 +474,7 @@ def wait_for(new: list[dict]) -> dict:
     return live
 
 
-def push(dry_run: bool) -> int:
+def import_cmd(dry_run: bool) -> int:
     """model.json → Little Snitch.
 
     1. Exports the live model and diffs its settings against model.json.
@@ -503,7 +489,7 @@ def push(dry_run: bool) -> int:
     preflight()
     path = snitch_dir() / MODEL
     if not path.exists():
-        raise SnitchError(f"no saved copy at {path}: run snitch_pull first")
+        raise SnitchError(f"no saved copy at {path}: run snitch_export first")
     try:
         saved = check_layout(json.loads(path.read_text()), str(path))
     except json.JSONDecodeError as err:
@@ -515,7 +501,7 @@ def push(dry_run: bool) -> int:
         return 0
     work = None
     if not dry_run:
-        work = Path(tempfile.mkdtemp(prefix="snitch_push."))
+        work = Path(tempfile.mkdtemp(prefix="snitch_import."))
         backup = work / "backup.json"
         write_private(backup, raw)
         print(f"Backup of the current setup: {backup}")
@@ -548,22 +534,22 @@ def push(dry_run: bool) -> int:
 
 def main() -> int:
     name = Path(sys.argv[0]).name
-    if name not in ("snitch_pull", "snitch_push"):
-        print("run it as snitch_pull or snitch_push", file=sys.stderr)
+    if name not in ("snitch_export", "snitch_import"):
+        print("run it as snitch_export or snitch_import", file=sys.stderr)
         return 2
     parser = argparse.ArgumentParser(
         prog=name,
         description="Little Snitch → model.json"
-        if name == "snitch_pull"
+        if name == "snitch_export"
         else "model.json → Little Snitch",
     )
-    if name == "snitch_push":
+    if name == "snitch_import":
         parser.add_argument(
             "--dry-run", action="store_true", help="print the diff and stop"
         )
     args = parser.parse_args()
     try:
-        return push(args.dry_run) if name == "snitch_push" else pull()
+        return import_cmd(args.dry_run) if name == "snitch_import" else export_cmd()
     except SnitchError as err:
         print(f"{name}: {err}", file=sys.stderr)
         return 1
