@@ -1,1 +1,329 @@
-snitch_sync
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = []
+# ///
+"""Usage: snitch_push
+Output: plain text on stdout, errors on stderr. Exit 1 on a refusal or an
+error.
+
+Saves this Mac's Little Snitch 7 settings in the private repo (dotfiles#69,
+#71). It exports the live model, strips it, writes
+${SNITCH_DIR:-~/.config/lnk/private/littlesnitch}/model.json, prints its diff
+against the last commit, and commits model.json alone. It never runs git push:
+syncing the repo is left to you, and so is putting settings back into Little
+Snitch.
+
+It refuses, before any export, when that folder is missing, isn't in a git
+repo, or the repo ignores model.json (the public lnk tree ignores private/),
+and when model.json has uncommitted edits, which the export would overwrite.
+
+Strip drops what isn't a setting: the per-domain hit counts (a browsing
+trail), every downloaded list entry (Little Snitch downloads them again), and
+the fields that change with no user change (measured on two exports 12/20,
+plus the daily list-update fields). It sorts what has no meaningful order, so
+two exports with no change in between give the same bytes.
+
+Run it as yourself: only the littlesnitch call uses sudo, so the files it
+writes stay yours, and git signs the commit with your own config. Little
+Snitch's "Allow access via Terminal" must be on.
+"""
+
+import argparse
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+from collections.abc import Mapping
+from pathlib import Path
+
+# Fields Little Snitch changes with no user change (dotfiles#69).
+VOLATILE_TOP = (
+    "blocklistStatistics",
+    "developerTeamNames",  # a team id → name cache, rewritten at runtime (#70)
+    "lastSeenExecutableByCodeIdentifier",
+    "statisticsModelCreationDate",
+)
+VOLATILE_GLOBAL = (
+    "ipAddressDatabaseLastUpdateCheck",
+    "ipAddressDatabaseLastUpdateCheckResult",
+)
+# PIDs, and a location that has no place in git history.
+VOLATILE_USER = (
+    "geoViewMyLocationLatitude",
+    "geoViewMyLocationLongitude",
+    "pidOfLSCShowingEndpointSecuritySetup",
+    "pidOfLSCShowingWelcomeWindow",
+)
+VOLATILE_GROUP = (
+    "lastFailedUpdate",
+    "lastModifyingUpdate",
+    "lastModifyingUpdateCachingIdentifier",
+    "lastModifyingUpdateModification",
+    "lastModifyingUpdateRulesAddedCount",
+    "lastModifyingUpdateRulesRemovedCount",
+    "lastSuccessfulUpdate",
+    "lastUpdateInvalidDomainsCount",
+    "wasBlocklistOnLastUpdate",
+)
+COUNTERS = ("lastUsed", "useCount")
+# A list rule's downloaded entries; its modificationDate follows each download.
+DOWNLOADED = ("remote-list", "modificationDate")
+EXCEPTIONS = (
+    "disabledDomainsInLists",
+    "disabledHostNamesInLists",
+    "disabledIPAddressRangesInLists",
+)
+# Lists that are sets, sorted by strip. Little Snitch exports some in no fixed
+# order: knownNEs on every export, DNS exceptions on #70's live test 1. A
+# rule's domains and the enabled DNS configurations are sets too.
+UNORDERED = (*EXCEPTIONS, "knownNEs")
+UNORDERED_GLOBAL = ("dnsEncryptionEnabledConfigurations",)
+UNORDERED_PROFILE = ("dnsEncryptionExceptions",)  # noProfilePseudoProfile, profiles
+UNORDERED_RULE = ("remote-domains",)
+
+
+def _drop(d: Mapping, keys: tuple[str, ...]) -> dict:
+    return {k: v for k, v in d.items() if k not in keys}
+
+
+def _json(value: object) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False)
+
+
+def _sort(d: Mapping, keys: tuple[str, ...]) -> dict:
+    """A copy of `d` with the list under each of `keys` sorted."""
+    return {
+        k: sorted(v, key=_json) if k in keys and isinstance(v, list) else v
+        for k, v in d.items()
+    }
+
+
+def _sort_profile(profile: object) -> object:
+    if isinstance(profile, Mapping):
+        return _sort(profile, UNORDERED_PROFILE)
+    return profile
+
+
+def is_list_rule(rule: Mapping) -> bool:
+    return rule.get("remote") == "list"
+
+
+def strip_rule(rule: Mapping) -> dict:
+    drop = COUNTERS + (DOWNLOADED if is_list_rule(rule) else ("remote-list",))
+    return _sort(_drop(rule, drop), UNORDERED_RULE)
+
+
+def strip(model: Mapping) -> dict:
+    """The model's settings only, in a fixed order. Leaves `model` alone."""
+    out = _sort(_drop(model, VOLATILE_TOP), UNORDERED)
+    if isinstance(out.get("globalDefaults"), Mapping):
+        out["globalDefaults"] = _sort(
+            _drop(out["globalDefaults"], VOLATILE_GLOBAL), UNORDERED_GLOBAL
+        )
+    if "noProfilePseudoProfile" in out:
+        out["noProfilePseudoProfile"] = _sort_profile(out["noProfilePseudoProfile"])
+    if isinstance(out.get("profiles"), Mapping):
+        out["profiles"] = {k: _sort_profile(p) for k, p in out["profiles"].items()}
+    elif isinstance(out.get("profiles"), list):
+        out["profiles"] = [_sort_profile(p) for p in out["profiles"]]
+    if isinstance(out.get("users"), list):
+        users = [
+            {**u, "defaults": _drop(u["defaults"], VOLATILE_USER)}
+            if "defaults" in u
+            else dict(u)
+            for u in out["users"]
+        ]
+        out["users"] = sorted(users, key=lambda u: _json(u.get("uid")))
+    if isinstance(out.get("groups"), Mapping):
+        out["groups"] = {k: _drop(g, VOLATILE_GROUP) for k, g in out["groups"].items()}
+    if isinstance(out.get("rules"), list):
+        rules = [strip_rule(r) for r in out["rules"]]
+        out["rules"] = sorted(
+            rules,
+            key=lambda r: (r.get("group") or "", r.get("process") or "", _json(r)),
+        )
+    return out
+
+
+def dump(model: object) -> str:
+    """The saved file's text: sorted keys, two-space indent, final newline."""
+    return json.dumps(model, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+
+
+# --- the command -------------------------------------------------------------
+
+CLI = "/Applications/Little Snitch.app/Contents/Components/littlesnitch"
+MODEL = "model.json"
+GROUP_KEY = re.compile(r"[A-Za-z]{6}")
+
+
+class SnitchError(Exception):
+    """A refusal or a failed step: main prints it and exits 1."""
+
+
+def snitch_dir() -> Path:
+    return Path(
+        os.environ.get("SNITCH_DIR") or "~/.config/lnk/private/littlesnitch"
+    ).expanduser()
+
+
+def preflight() -> None:
+    if os.geteuid() == 0:
+        raise SnitchError(
+            "run it as yourself, not under sudo: it uses sudo only for littlesnitch,"
+            " so the files it writes stay yours"
+        )
+    if not Path(CLI).exists():
+        raise SnitchError(f"no Little Snitch CLI at {CLI}")
+
+
+def littlesnitch(*args: str) -> bytes:
+    """`sudo littlesnitch <args>`; returns its stdout."""
+    try:
+        proc = subprocess.run(
+            ["sudo", CLI, *args], stdout=subprocess.PIPE, check=False, timeout=600
+        )
+    except subprocess.TimeoutExpired as err:
+        raise SnitchError(f"littlesnitch {args[0]} took over 10 min") from err
+    if proc.returncode != 0:
+        raise SnitchError(
+            f"littlesnitch {args[0]} failed (exit {proc.returncode})."
+            " Is 'Allow access via Terminal' on in Little Snitch?"
+        )
+    return proc.stdout or b""
+
+
+def check_layout(model: object, what: str) -> dict:
+    """Stops before any change if the model isn't laid out as measured 12/19."""
+    if not isinstance(model, dict):
+        raise SnitchError(f"{what} is not a JSON object")
+    groups, rules = model.get("groups"), model.get("rules")
+    if not isinstance(groups, dict) or not all(GROUP_KEY.fullmatch(k) for k in groups):
+        raise SnitchError(
+            f"{what}: .groups is not keyed by 6-letter ids. Little Snitch's format"
+            " may have changed; stopped before any change."
+        )
+    if not isinstance(rules, list) or not all(isinstance(r, dict) for r in rules):
+        raise SnitchError(
+            f"{what}: .rules is not a list of rules. Little Snitch's format may have"
+            " changed; stopped before any change."
+        )
+    return model
+
+
+def export() -> dict:
+    """The live model."""
+    try:
+        model = json.loads(littlesnitch("export-model"))
+    except json.JSONDecodeError as err:
+        raise SnitchError("export-model printed no JSON") from err
+    return check_layout(model, "the live export")
+
+
+def write_private(path: Path, data: str) -> None:
+    """Writes `path`, mode 0600, through a temp file and a rename."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    except OSError:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def git(folder: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """`git -C <folder> <args>`, as the caller, with Eric's own git config."""
+    try:
+        return subprocess.run(
+            ["git", "-C", str(folder), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+    except subprocess.TimeoutExpired as err:
+        raise SnitchError(f"git {args[0]} took over 60 s") from err
+
+
+def git_ok(folder: Path, *args: str) -> str:
+    """git's stdout, or a SnitchError with its stderr."""
+    proc = git(folder, *args)
+    if proc.returncode != 0:
+        raise SnitchError(f"git {args[0]} failed:\n{proc.stderr.rstrip()}")
+    return proc.stdout
+
+
+def repo_check(folder: Path) -> None:
+    """Refuses unless `folder` is in a git repo that tracks model.json."""
+    if not folder.is_dir():
+        raise SnitchError(f"no folder {folder}: clone the private repo first")
+    if git(folder, "rev-parse", "--is-inside-work-tree").returncode != 0:
+        raise SnitchError(f"{folder} is not in a git repo")
+    if git(folder, "check-ignore", "-q", "--", MODEL).returncode == 0:
+        raise SnitchError(
+            f"{folder / MODEL} is gitignored there: is {folder} in the private repo?"
+        )
+
+
+def uncommitted(folder: Path) -> str:
+    """model.json's `git status --porcelain` line; "" when it matches HEAD."""
+    return git_ok(folder, "status", "--porcelain", "--", MODEL).rstrip("\n")
+
+
+def describe(status: str) -> str:
+    """'staged', 'unstaged', 'staged, unstaged' or 'untracked'."""
+    xy = status[:2]
+    if xy == "??":
+        return "untracked"
+    return ", ".join(w for w, c in (("staged", xy[0]), ("unstaged", xy[1])) if c != " ")
+
+
+def push() -> int:
+    """Little Snitch → model.json, committed alone. Never runs git push."""
+    preflight()
+    folder = snitch_dir()
+    repo_check(folder)
+    path = folder / MODEL
+    if status := uncommitted(folder):
+        raise SnitchError(
+            f"{path} has uncommitted edits ({describe(status)}):"
+            " commit or discard them first"
+        )
+    write_private(path, dump(strip(export())))
+    git_ok(folder, "add", "--", MODEL)
+    if not uncommitted(folder):
+        print(f"{path}: unchanged, nothing committed")
+        return 0
+    if git(folder, "cat-file", "-e", f"HEAD:./{MODEL}").returncode != 0:
+        print(f"{path}: new")
+    else:
+        print(f"{path}: updated")
+        print(git_ok(folder, "diff", "--cached", "--", MODEL).rstrip("\n"))
+    message = f"littlesnitch: snitch_push from {socket.gethostname().split('.')[0]}"
+    # `-- model.json` commits it alone; other staged files stay staged.
+    git_ok(folder, "commit", "-q", "-m", message, "--", MODEL)
+    sha = git_ok(folder, "rev-parse", "--short", "HEAD").strip()
+    print(f"Committed {sha}: {message}")
+    return 0
+
+
+def main() -> int:
+    argparse.ArgumentParser(
+        prog="snitch_push",
+        description="Little Snitch → model.json, committed in the private repo"
+        " (never pushed)",
+    ).parse_args()
+    try:
+        return push()
+    except SnitchError as err:
+        print(f"snitch_push: {err}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -38,7 +38,6 @@
 .local/bin/open_safari
 .local/bin/render_ui_config
 .local/bin/screensaver
-.local/bin/snitch_pull
 .local/bin/snitch_push
 .local/bin/toggle_alfred
 .local/bin/toggle_borders
