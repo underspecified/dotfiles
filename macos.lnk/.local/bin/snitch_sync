@@ -1,0 +1,121 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = []
+# ///
+"""Usage: snitch_pull
+       snitch_push [--dry-run]
+Output: plain text on stdout, errors on stderr. Exit 1 on an error, or when
+snitch_push finds Little Snitch still differs from model.json after a restore.
+
+Keeps Little Snitch 7's settings in git (dotfiles#69). This file is both
+commands: snitch_pull and snitch_push are links to it, and the name it is run
+by picks the mode.
+
+snitch_pull: exports the live model, strips it, writes
+${SNITCH_DIR:-~/.config/lnk/private/littlesnitch}/model.json and prints its
+diff against the last commit. It never commits.
+
+snitch_push: applies model.json to the running Little Snitch, after printing
+the diff and asking. See push() for the steps.
+
+Strip drops what isn't a setting: the per-domain hit counts (a browsing
+trail), every downloaded list entry (Little Snitch downloads them again), and
+the fields that change with no user change (measured on two exports 12/20,
+plus the daily list-update fields). It sorts what has no meaningful order, so
+two pulls with no change in between give the same bytes.
+
+Run it as yourself: only the littlesnitch calls use sudo, so the files it
+writes stay yours. Little Snitch's "Allow access via Terminal" must be on.
+"""
+
+import json
+from collections.abc import Mapping
+
+# Fields Little Snitch changes with no user change (dotfiles#69).
+VOLATILE_TOP = (
+    "blocklistStatistics",
+    "lastSeenExecutableByCodeIdentifier",
+    "statisticsModelCreationDate",
+)
+VOLATILE_GLOBAL = (
+    "ipAddressDatabaseLastUpdateCheck",
+    "ipAddressDatabaseLastUpdateCheckResult",
+)
+# PIDs, and a location that has no place in git history.
+VOLATILE_USER = (
+    "geoViewMyLocationLatitude",
+    "geoViewMyLocationLongitude",
+    "pidOfLSCShowingEndpointSecuritySetup",
+    "pidOfLSCShowingWelcomeWindow",
+)
+VOLATILE_GROUP = (
+    "lastFailedUpdate",
+    "lastModifyingUpdate",
+    "lastModifyingUpdateCachingIdentifier",
+    "lastModifyingUpdateModification",
+    "lastModifyingUpdateRulesAddedCount",
+    "lastModifyingUpdateRulesRemovedCount",
+    "lastSuccessfulUpdate",
+    "lastUpdateInvalidDomainsCount",
+    "wasBlocklistOnLastUpdate",
+)
+COUNTERS = ("lastUsed", "useCount")
+# A list rule's downloaded entries; its modificationDate follows each download.
+DOWNLOADED = ("remote-list", "modificationDate")
+EXCEPTIONS = (
+    "disabledDomainsInLists",
+    "disabledHostNamesInLists",
+    "disabledIPAddressRangesInLists",
+)
+UNORDERED = (*EXCEPTIONS, "knownNEs")
+
+
+def _drop(d: Mapping, keys: tuple[str, ...]) -> dict:
+    return {k: v for k, v in d.items() if k not in keys}
+
+
+def _json(value: object) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False)
+
+
+def is_list_rule(rule: Mapping) -> bool:
+    return rule.get("remote") == "list"
+
+
+def strip_rule(rule: Mapping) -> dict:
+    return _drop(rule, COUNTERS + (DOWNLOADED if is_list_rule(rule) else ("remote-list",)))
+
+
+def rule_key(rule: Mapping) -> str:
+    """A rule's identity: its stripped content (unique where tuples aren't)."""
+    return _json(strip_rule(rule))
+
+
+def strip(model: Mapping) -> dict:
+    """The model's settings only, in a fixed order. Leaves `model` alone."""
+    out = _drop(model, VOLATILE_TOP)
+    if isinstance(out.get("globalDefaults"), Mapping):
+        out["globalDefaults"] = _drop(out["globalDefaults"], VOLATILE_GLOBAL)
+    if isinstance(out.get("users"), list):
+        users = [
+            {**u, "defaults": _drop(u["defaults"], VOLATILE_USER)} if "defaults" in u else dict(u)
+            for u in out["users"]
+        ]
+        out["users"] = sorted(users, key=lambda u: _json(u.get("uid")))
+    if isinstance(out.get("groups"), Mapping):
+        out["groups"] = {k: _drop(g, VOLATILE_GROUP) for k, g in out["groups"].items()}
+    if isinstance(out.get("rules"), list):
+        rules = [strip_rule(r) for r in out["rules"]]
+        out["rules"] = sorted(
+            rules, key=lambda r: (r.get("group") or "", r.get("process") or "", _json(r))
+        )
+    for key in UNORDERED:
+        if isinstance(out.get(key), list):
+            out[key] = sorted(out[key], key=_json)
+    return out
+
+
+def dump(model: object) -> str:
+    """The saved file's text: sorted keys, two-space indent, final newline."""
+    return json.dumps(model, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
