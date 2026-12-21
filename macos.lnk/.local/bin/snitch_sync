@@ -29,6 +29,7 @@ Run it as yourself: only the littlesnitch calls use sudo, so the files it
 writes stay yours. Little Snitch's "Allow access via Terminal" must be on.
 """
 
+import copy
 import json
 from collections.abc import Mapping
 
@@ -119,3 +120,148 @@ def strip(model: Mapping) -> dict:
 def dump(model: object) -> str:
     """The saved file's text: sorted keys, two-space indent, final newline."""
     return json.dumps(model, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+
+
+def _carry(dst: dict, src: Mapping, keys: tuple[str, ...]) -> None:
+    for key in keys:
+        if key in src:
+            dst[key] = src[key]
+
+
+def group_name(key: str, group: Mapping) -> str:
+    return group.get("userProvidedName") or group.get("factoryName") or key
+
+
+def merge(live: Mapping, saved: Mapping) -> tuple[dict, list[dict]]:
+    """The model to restore: saved's settings, plus everything strip dropped,
+    taken from live. A list's downloaded entries come from the live list with
+    the same URL, so its switched-off entries survive the restore.
+
+    Returns it with the new lists: saved lists whose URL no live group has.
+    Their rules are left out (the group alone makes Little Snitch download
+    the list); restore again once they have downloaded. Neither input changes.
+    """
+    out = copy.deepcopy(strip(saved))
+    _carry(out, live, VOLATILE_TOP)
+    if isinstance(out.get("globalDefaults"), dict):
+        _carry(out["globalDefaults"], live.get("globalDefaults") or {}, VOLATILE_GLOBAL)
+    live_users = {_json(u.get("uid")): u for u in live.get("users") or []}
+    for user in out.get("users") or []:
+        src = live_users.get(_json(user.get("uid")))
+        if src and "defaults" in user:
+            _carry(user["defaults"], src.get("defaults") or {}, VOLATILE_USER)
+
+    live_groups = live.get("groups") or {}
+    by_url = {g["loadFromURL"]: k for k, g in live_groups.items() if g.get("loadFromURL")}
+    live_key = {}  # saved group key → the live group it continues
+    for key, group in (out.get("groups") or {}).items():
+        url = group.get("loadFromURL")
+        src_key = by_url.get(url) if url else (key if key in live_groups else None)
+        if src_key:
+            live_key[key] = src_key
+            _carry(group, live_groups[src_key], VOLATILE_GROUP)
+
+    live_rules = {rule_key(r): r for r in live.get("rules") or []}
+    live_lists = {r.get("group"): r for r in live.get("rules") or [] if is_list_rule(r)}
+    rules, new = [], []
+    for rule in out.get("rules") or []:
+        if is_list_rule(rule) and rule.get("group") not in live_key:
+            group = (out.get("groups") or {}).get(rule.get("group")) or {}
+            new.append(
+                {
+                    "name": group_name(rule.get("group") or "?", group),
+                    "url": group.get("loadFromURL"),
+                    "active": bool(group.get("isActive")),
+                }
+            )
+            continue
+        if src := live_rules.get(rule_key(rule)):
+            _carry(rule, src, COUNTERS)
+        if is_list_rule(rule) and (src := live_lists.get(live_key[rule.get("group")])):
+            _carry(rule, src, DOWNLOADED)
+        rules.append(rule)
+    out["rules"] = rules
+    return out, new
+
+
+MISSING = object()
+
+
+def _show(value: object) -> str:
+    if value is MISSING:
+        return "(none)"
+    text = _json(value)
+    return text if len(text) <= 80 else text[:79] + "…"
+
+
+def _scalar(value: object) -> str:
+    return value if isinstance(value, str) else _json(value)
+
+
+def _walk(a: object, b: object, path: str) -> list[str]:
+    """One line per leaf that differs, by dotted path."""
+    if a == b:
+        return []
+    if isinstance(a, Mapping) and isinstance(b, Mapping):
+        lines = []
+        for key in sorted(a.keys() | b.keys()):
+            sub = f"{path}.{key}" if path else str(key)
+            lines += _walk(a.get(key, MISSING), b.get(key, MISSING), sub)
+        return lines
+    if isinstance(a, list) and isinstance(b, list):
+        old, new = {_scalar(v) for v in a}, {_scalar(v) for v in b}
+        if old != new:
+            return [f"{path}: + {v}" for v in sorted(new - old)] + [
+                f"{path}: - {v}" for v in sorted(old - new)
+            ]
+    return [f"{path}: {_show(a)} → {_show(b)}"]
+
+
+def rule_label(rule: Mapping, names: Mapping[str, str]) -> str:
+    process = rule.get("process")
+    who = process.rstrip("/").rsplit("/", 1)[-1] if process else "any process"
+    if is_list_rule(rule):
+        target = f'list "{names.get(rule.get("group") or "", rule.get("group"))}"'
+    else:
+        target = next(
+            (
+                rule[k] if isinstance(rule[k], str) else ", ".join(map(_scalar, rule[k]))
+                for k in ("remote-hosts", "remote-domains", "remote-addresses")
+                if rule.get(k)
+            ),
+            rule.get("remote") or "anywhere",
+        )
+    label = f"{rule.get('action', '?')} {who} → {target}"
+    if rule.get("direction") == "incoming":
+        label += " (incoming)"
+    return label + (" (off)" if rule.get("disabled") else "")
+
+
+def diff(a: Mapping, b: Mapping) -> list[str]:
+    """Each setting that differs from a to b, one line each, by name."""
+    a, b = strip(a), strip(b)
+    lines = []
+    for key in EXCEPTIONS:
+        lines += _walk(a.get(key, []), b.get(key, []), key)
+
+    ga, gb = a.get("groups") or {}, b.get("groups") or {}
+    names = {k: group_name(k, g) for k, g in {**ga, **gb}.items()}
+    for key in sorted(ga.keys() | gb.keys()):
+        label = f'group "{names[key]}"'
+        if key not in ga:
+            lines.append(f"{label}: added")
+        elif key not in gb:
+            lines.append(f"{label}: removed")
+        else:
+            lines += [f"{label}: {line}" for line in _walk(ga[key], gb[key], "")]
+
+    ra = {rule_key(r): r for r in a.get("rules") or []}
+    rb = {rule_key(r): r for r in b.get("rules") or []}
+    lines += sorted(f"- rule {rule_label(ra[k], names)}" for k in ra.keys() - rb.keys())
+    lines += sorted(f"+ rule {rule_label(rb[k], names)}" for k in rb.keys() - ra.keys())
+
+    rest_a, rest_b = _drop(a, ("groups", "rules", *EXCEPTIONS)), _drop(b, ("groups", "rules", *EXCEPTIONS))
+    for side in (rest_a, rest_b):
+        if isinstance(side.get("users"), list):
+            side["users"] = {f"uid={_scalar(u.get('uid'))}": u for u in side["users"]}
+    return lines + _walk(rest_a, rest_b, "")
