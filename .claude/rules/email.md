@@ -70,6 +70,12 @@ bash ~/.claude/skills/email-inbox/scripts/threaded_reply.sh \
 
 **3. Tell Eric it's ready:** the recipients, the subject and the attachments. He opens it from Drafts (double-click); opening it for him isn't built.
 
+## Sent means Sent Items
+
+- **A mail counts as sent only when you cite its Sent Items time**, from `uv run ~/.claude/skills/planning/skills/good-night/scripts/sent_mail.py --since <YYYY-MM-DD>`. Someone else's reply in the thread is not proof. Until then, logs, nikki and priorities say "draft saved", never "sent" or "replied".
+- **Never delete a draft as superseded** until its sent copy is in Sent Items.
+- **Why (12/21):** a seat logged a vendor reply as "sent and acknowledged". The acknowledgment came from a different company, and the draft sat in Deleted Items, unsent. It went out two minutes before the vendor's deadline.
+
 ## Reading
 
 `mcp__apple-mail-imdinu__get_email` fails with "Message not found" when the inbox shifts after the ID was listed. **Always re-list the mailbox before fetching by ID.** Cheapest refresh: `mcp__apple-mail-imdinu__list_mailboxes` (or `get_emails` on the same mailbox).
