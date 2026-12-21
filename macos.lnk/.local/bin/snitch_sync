@@ -78,7 +78,13 @@ EXCEPTIONS = (
     "disabledHostNamesInLists",
     "disabledIPAddressRangesInLists",
 )
+# Lists that are sets, sorted by strip. Little Snitch exports some in no fixed
+# order: knownNEs on every export, DNS exceptions on #70's live test 1. A
+# rule's domains and the enabled DNS configurations are sets too.
 UNORDERED = (*EXCEPTIONS, "knownNEs")
+UNORDERED_GLOBAL = ("dnsEncryptionEnabledConfigurations",)
+UNORDERED_PROFILE = ("dnsEncryptionExceptions",)  # noProfilePseudoProfile, profiles
+UNORDERED_RULE = ("remote-domains",)
 
 
 def _drop(d: Mapping, keys: tuple[str, ...]) -> dict:
@@ -89,14 +95,27 @@ def _json(value: object) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False)
 
 
+def _sort(d: Mapping, keys: tuple[str, ...]) -> dict:
+    """A copy of `d` with the list under each of `keys` sorted."""
+    return {
+        k: sorted(v, key=_json) if k in keys and isinstance(v, list) else v
+        for k, v in d.items()
+    }
+
+
+def _sort_profile(profile: object) -> object:
+    if isinstance(profile, Mapping):
+        return _sort(profile, UNORDERED_PROFILE)
+    return profile
+
+
 def is_list_rule(rule: Mapping) -> bool:
     return rule.get("remote") == "list"
 
 
 def strip_rule(rule: Mapping) -> dict:
-    return _drop(
-        rule, COUNTERS + (DOWNLOADED if is_list_rule(rule) else ("remote-list",))
-    )
+    drop = COUNTERS + (DOWNLOADED if is_list_rule(rule) else ("remote-list",))
+    return _sort(_drop(rule, drop), UNORDERED_RULE)
 
 
 def rule_key(rule: Mapping) -> str:
@@ -106,9 +125,17 @@ def rule_key(rule: Mapping) -> str:
 
 def strip(model: Mapping) -> dict:
     """The model's settings only, in a fixed order. Leaves `model` alone."""
-    out = _drop(model, VOLATILE_TOP)
+    out = _sort(_drop(model, VOLATILE_TOP), UNORDERED)
     if isinstance(out.get("globalDefaults"), Mapping):
-        out["globalDefaults"] = _drop(out["globalDefaults"], VOLATILE_GLOBAL)
+        out["globalDefaults"] = _sort(
+            _drop(out["globalDefaults"], VOLATILE_GLOBAL), UNORDERED_GLOBAL
+        )
+    if "noProfilePseudoProfile" in out:
+        out["noProfilePseudoProfile"] = _sort_profile(out["noProfilePseudoProfile"])
+    if isinstance(out.get("profiles"), Mapping):
+        out["profiles"] = {k: _sort_profile(p) for k, p in out["profiles"].items()}
+    elif isinstance(out.get("profiles"), list):
+        out["profiles"] = [_sort_profile(p) for p in out["profiles"]]
     if isinstance(out.get("users"), list):
         users = [
             {**u, "defaults": _drop(u["defaults"], VOLATILE_USER)}
@@ -125,9 +152,6 @@ def strip(model: Mapping) -> dict:
             rules,
             key=lambda r: (r.get("group") or "", r.get("process") or "", _json(r)),
         )
-    for key in UNORDERED:
-        if isinstance(out.get(key), list):
-            out[key] = sorted(out[key], key=_json)
     return out
 
 

@@ -217,6 +217,55 @@ def test_strip_leaves_its_input_alone(sync):
     assert live == live_model()
 
 
+DNS_EXCEPTIONS = [{"domainName": "one.example"}, {"domainName": "two.example"}]
+DOMAINS = ["one.example", "two.example"]
+
+# Lists that are sets: Little Snitch exports them in no fixed order (live
+# test 1 on #70 saw two DNS exceptions swap between pulls).
+SETS = [
+    pytest.param(
+        lambda m, v: m.update(
+            noProfilePseudoProfile={"name": "Fake", "dnsEncryptionExceptions": v}
+        ),
+        DNS_EXCEPTIONS,
+        id="no-profile DNS exceptions",
+    ),
+    pytest.param(
+        lambda m, v: m.update(
+            profiles={"Fake Profile": {"dnsEncryptionExceptions": v}}
+        ),
+        DNS_EXCEPTIONS,
+        id="profile DNS exceptions",
+    ),
+    pytest.param(
+        lambda m, v: m.update(profiles=[{"dnsEncryptionExceptions": v}]),
+        DNS_EXCEPTIONS,
+        id="profile DNS exceptions, profiles as a list",
+    ),
+    pytest.param(
+        lambda m, v: m["globalDefaults"].update(dnsEncryptionEnabledConfigurations=v),
+        ["config-one", "config-two"],
+        id="enabled DNS configurations",
+    ),
+    pytest.param(
+        lambda m, v: app_rule(m).update({"remote-domains": v}),
+        DOMAINS,
+        id="a rule's domains",
+    ),
+]
+
+
+@pytest.mark.parametrize(("put", "items"), SETS)
+def test_strip_ignores_the_order_of_sets(sync, put, items):
+    a, b = live_model(), live_model()
+    put(a, list(items))
+    put(b, list(reversed(items)))
+    kept = copy.deepcopy(b)
+    assert sync.dump(sync.strip(a)) == sync.dump(sync.strip(b))
+    assert sync.diff(a, b) == []
+    assert b == kept
+
+
 def test_dump_sorts_keys_and_ends_with_newline(sync):
     text = sync.dump({"b": 1, "a": {"d": 2, "c": 3}})
     assert text == '{\n  "a": {\n    "c": 3,\n    "d": 2\n  },\n  "b": 1\n}\n'
