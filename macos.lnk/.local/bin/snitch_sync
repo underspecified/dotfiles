@@ -45,6 +45,7 @@ from pathlib import Path
 # Fields Little Snitch changes with no user change (dotfiles#69).
 VOLATILE_TOP = (
     "blocklistStatistics",
+    "developerTeamNames",  # a team id → name cache, rewritten at runtime (#70)
     "lastSeenExecutableByCodeIdentifier",
     "statisticsModelCreationDate",
 )

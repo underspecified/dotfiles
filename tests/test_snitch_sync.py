@@ -168,7 +168,11 @@ def test_strip_drops_statistics_and_downloaded_entries(sync):
 
 def test_strip_drops_fields_that_move_on_their_own(sync):
     out = sync.strip(live_model())
-    for key in ("lastSeenExecutableByCodeIdentifier", "statisticsModelCreationDate"):
+    for key in (
+        "developerTeamNames",
+        "lastSeenExecutableByCodeIdentifier",
+        "statisticsModelCreationDate",
+    ):
         assert key not in out
     for group in out["groups"].values():
         assert not set(sync.VOLATILE_GROUP) & group.keys()
@@ -209,6 +213,16 @@ def test_strip_ignores_order_and_counters(sync):
     shuffled["groups"]["aaaaaa"]["lastSuccessfulUpdate"] = "2026-12-21T00:00:00Z"
     list_rule(shuffled, "aaaaaa")["modificationDate"] = "2026-12-21T00:00:00Z"
     assert sync.dump(sync.strip(shuffled)) == sync.dump(sync.strip(live_model()))
+
+
+def test_a_team_name_rewritten_at_runtime_is_no_change(sync):
+    """developerTeamNames is a cache Little Snitch rewrites (#70 live test 4)."""
+    later = live_model()
+    later["developerTeamNames"]["FAKE000001"] = "Fake Developer, Inc."
+    assert sync.dump(sync.strip(later)) == sync.dump(sync.strip(live_model()))
+    assert sync.diff(later, sync.strip(live_model())) == []
+    merged, _ = sync.merge(later, sync.strip(live_model()))
+    assert merged["developerTeamNames"] == {"FAKE000001": "Fake Developer, Inc."}
 
 
 def test_strip_leaves_its_input_alone(sync):
