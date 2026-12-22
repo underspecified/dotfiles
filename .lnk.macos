@@ -12,6 +12,7 @@
 .config/op
 .config/popclip
 .config/skhd
+.config/whichspace
 .config/yabai
 .docker/config.json
 .gitconfig
