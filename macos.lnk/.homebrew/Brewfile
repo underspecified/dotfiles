@@ -9,8 +9,6 @@ tap "wedow/tools"
 tap "xykong/tap", trusted: { formulae: ["macos-sensor-exporter"] }
 # Bash Automated Testing System
 brew "bats-core"
-# Get/set bluetooth power and discoverable state
-brew "blueutil"
 # Cross-platform make
 brew "cmake"
 # Container runtimes on MacOS (and Linux) with minimal setup
@@ -19,8 +17,6 @@ brew "colima", restart_service: :changed
 brew "coreutils"
 # Modern diagram scripting language that turns text to diagrams
 brew "d2"
-# DjVu viewer
-brew "djvulibre"
 # Pack, ship and run any application as a lightweight container
 brew "docker"
 # Docker CLI plugin for extended build capabilities with BuildKit
@@ -31,8 +27,6 @@ brew "docker-compose"
 brew "docker-credential-helper"
 # Emulates the detach feature of screen
 brew "dtach"
-# C++ template library for linear algebra
-brew "eigen"
 # Perl lib for reading and writing EXIF metadata
 brew "exiftool"
 # Play, record, convert, and stream select audio and video codecs
@@ -45,10 +39,6 @@ brew "gdrive"
 brew "gh"
 # Interpreter for PostScript and PDF
 brew "ghostscript"
-# Highest-quality GIF encoder based on pngquant
-brew "gifski"
-# Quickly rewrite git repository history
-brew "git-filter-repo"
 # Audit git repos for secrets
 brew "gitleaks"
 # Render markdown on the CLI
@@ -71,12 +61,6 @@ brew "just"
 brew "keychain"
 # Git-native dotfiles management that doesn't suck
 brew "lnk"
-# Simple markdown translator
-brew "lowdown"
-# Just-In-Time Compiler (JIT) for the Lua programming language
-brew "luajit"
-# Utility for directing compilation
-brew "make"
 # Mac App Store command-line interface
 brew "mas"
 # Scala language server
@@ -89,8 +73,6 @@ brew "most"
 brew "mupdf-tools"
 # Open-source, cross-platform JavaScript runtime environment
 brew "node"
-# Optimized BLAS library
-brew "openblas"
 # TouchID for sudo in tmux/non-TTY (good-morning's good-night arm step)
 brew "pam-reattach"
 # Language server, formatter, and linter for Markdown, Quarto, and R Markdown
@@ -103,8 +85,6 @@ brew "parallel"
 brew "pnpm"
 # PDF rendering library (based on the xpdf-3.0 code base)
 brew "poppler"
-# Code formatter for JavaScript, CSS, JSON, GraphQL, Markdown, YAML
-brew "prettier"
 # Static type checker for Python
 brew "pyright"
 # Rsync for cloud storage
@@ -123,31 +103,21 @@ brew "scala"
 brew "shellcheck"
 # Autoformat shell script source code
 brew "shfmt"
-# Tool to create Python bindings for C and C++ libraries
-brew "sip"
-# Implementation of the Language Server Protocol for LaTeX
-brew "texlab"
 # Terminal multiplexer
 brew "tmux"
 # Command-line translator using Google Translate and more
 brew "translate-shell"
-# Lightweight BitTorrent client
-brew "transmission-cli"
 # trzsz's ssh client, binary `tssh`: sessions to the hosts that survive drops
 # (.ssh/config.d/tssh.conf). Conflicts with the unrelated formula "tssh".
 brew "trzsz-ssh"
 # UDP-based SSH server with roaming support
 brew "tsshd"
-# Validating, recursive, caching DNS resolver
-brew "unbound"
 # Extremely fast Python package installer and resolver, written in Rust
 brew "uv"
 # Internet file retriever
 brew "wget"
 # Port of OpenAI's Whisper model in C/C++
 brew "whisper.cpp"
-# Feature-rich command-line audio/video downloader
-brew "yt-dlp"
 # UNIX shell (command interpreter)
 brew "zsh"
 # Simple hotkey-daemon for macOS.
