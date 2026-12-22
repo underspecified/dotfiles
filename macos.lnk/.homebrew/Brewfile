@@ -1,21 +1,8 @@
-tap "ajayrmk/tap", trusted: true
 tap "asmvik/formulae", "https://github.com/asmvik/homebrew-formulae.git", trusted: true
 tap "boringbar/chest", "https://github.com/boringbar/chest", trusted: true
-tap "brewforge/extras", trusted: true
 tap "codeforreal1/tap", trusted: true
 tap "f/mcptools", trusted: true
 tap "felixkratz/formulae", "https://github.com/FelixKratz/homebrew-formulae", trusted: true
-tap "graelo/tap", trusted: true
-tap "homebrew/cask"
-tap "homebrew/core"
-tap "homebrew/services"
-tap "humansignal/tap", trusted: true
-tap "jacobpeake/mtop", "https://github.com/jacobpeake/homebrew-mtop.git", trusted: true
-tap "mediosz/tap", trusted: true
-tap "nikitabobko/tap", trusted: true
-tap "nikolaeu/numi", trusted: true
-tap "op06072/neoasitop", trusted: true
-tap "railwaycat/emacsmacport", trusted: true
 tap "rana-gmbh/netfluss", trusted: true
 tap "virtuslab/scala-cli", "https://github.com/Virtuslab/homebrew-scala-cli", trusted: true
 tap "wedow/tools"
