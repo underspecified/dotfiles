@@ -33,6 +33,8 @@ brew "exiftool"
 brew "ffmpeg"
 # Monitor a directory for changes and run a shell command
 brew "fswatch"
+# GNU compiler collection
+brew "gcc"
 # Google Drive CLI Client
 brew "gdrive"
 # GitHub command-line tool
@@ -118,6 +120,8 @@ brew "uv"
 brew "wget"
 # Port of OpenAI's Whisper model in C/C++
 brew "whisper.cpp"
+# Feature-rich command-line audio/video downloader
+brew "yt-dlp"
 # UNIX shell (command interpreter)
 brew "zsh"
 # Simple hotkey-daemon for macOS.
