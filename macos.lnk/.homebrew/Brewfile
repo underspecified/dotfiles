@@ -6,13 +6,17 @@ tap "codeforreal1/tap", trusted: true
 tap "f/mcptools", trusted: true
 tap "felixkratz/formulae", "https://github.com/FelixKratz/homebrew-formulae", trusted: true
 tap "graelo/tap", trusted: true
+tap "homebrew/cask"
+tap "homebrew/core"
 tap "homebrew/services"
 tap "humansignal/tap", trusted: true
 tap "jacobpeake/mtop", "https://github.com/jacobpeake/homebrew-mtop.git", trusted: true
 tap "mediosz/tap", trusted: true
 tap "nikitabobko/tap", trusted: true
 tap "nikolaeu/numi", trusted: true
+tap "op06072/neoasitop", trusted: true
 tap "railwaycat/emacsmacport", trusted: true
+tap "rana-gmbh/netfluss", trusted: true
 tap "virtuslab/scala-cli", "https://github.com/Virtuslab/homebrew-scala-cli", trusted: true
 tap "wedow/tools"
 tap "xykong/tap", trusted: { formulae: ["macos-sensor-exporter"] }
@@ -213,8 +217,6 @@ cask "antinote"
 cask "apparency"
 # Records audio from any application
 cask "audio-hijack"
-# Tool to flash OS images to SD cards & USB drives
-cask "balenaetcher"
 # Display management tool
 cask "betterdisplay"
 # Screen capturing and editing tool
@@ -233,6 +235,8 @@ cask "codeforreal1/tap/compresso"
 cask "coteditor"
 # Client for the Dropbox cloud storage service
 cask "dropbox"
+# Tool to flash OS images to SD cards & USB drives
+cask "etcher"
 # Audio editor
 cask "fission"
 # Screen colour temperature controller
@@ -324,7 +328,7 @@ cask "keka"
 # Blocks all Keyboard and TouchBar input
 cask "keyboardcleantool"
 # GPU-based terminal emulator
-cask "kitty"
+cask "kitty@nightly"
 # Free cross-platform office suite, fresh version
 cask "libreoffice"
 # Host-based application firewall
@@ -337,10 +341,14 @@ cask "logi-options+"
 cask "loopback"
 # Trims video and audio files losslessly
 cask "losslesscut"
+# Open-source firewall to block unknown outgoing connections
+cask "lulu"
 # File system integration
 cask "macfuse"
 # Full TeX Live distribution without GUI applications
 cask "mactex-no-gui"
+# Monitors and reports any microphone and camera activity
+cask "micro-snitch"
 # Provides updates to various Microsoft products
 cask "microsoft-auto-update"
 # Multi-platform web browser
@@ -351,6 +359,8 @@ cask "microsoft-office"
 cask "microsoft-teams"
 # Silence embarrassing notifications while screensharing
 cask "muzzle"
+# Minimal menubar app showing real-time network upload and download rates
+cask "rana-gmbh/netfluss/netfluss"
 # Simple application that will prevent iTunes or Apple Music from launching
 cask "notunes"
 # Knowledge base that works on top of a local folder of plain text Markdown files
@@ -397,6 +407,8 @@ cask "syntax-highlight"
 cask "tailscale-app"
 # Temperature monitoring, fan control and diagnostics
 cask "tg-pro"
+# Menu bar app to show Time Machine information
+cask "timemachinestatus"
 # Open-source BitTorrent client
 cask "transmission"
 # Configurable document editor that supports Markdown
@@ -441,7 +453,20 @@ mas "PastePal", id: 1503446680
 mas "Peek", id: 1554235898
 mas "Photomator", id: 1444636541
 mas "Pixelmator Pro", id: 1289583905
+mas "QR Pop", id: 1587360435
+mas "Screens 5", id: 1663047912
 mas "Square Sketch", id: 6477753172
 mas "Tadam", id: 531349534
 mas "TestFlight", id: 899247664
 mas "Xcode", id: 497799835
+uv "apple-mail-mcp"
+uv "kobodl"
+uv "platformio"
+uv "whisply"
+npm "@anthropic-ai/mcpb"
+npm "@google/clasp"
+npm "@google/gemini-cli"
+npm "@marp-team/marp-cli"
+npm "@mermaid-js/mermaid-cli"
+npm "@openai/codex"
+npm "md-mermaid-to-pdf"
