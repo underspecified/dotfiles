@@ -315,7 +315,7 @@ cask "keka"
 # Blocks all Keyboard and TouchBar input
 cask "keyboardcleantool"
 # GPU-based terminal emulator
-cask "kitty@nightly"
+cask "kitty"
 # Free cross-platform office suite, fresh version
 cask "libreoffice"
 # Host-based application firewall
