@@ -346,8 +346,6 @@ cask "tailscale-app"
 cask "tg-pro"
 # Menu bar app to show Time Machine information
 cask "timemachinestatus"
-# Open-source BitTorrent client
-cask "transmission"
 # Configurable document editor that supports Markdown
 cask "typora"
 # Utility for extracting text from images, videos, QR codes and barcodes
@@ -402,7 +400,6 @@ uv "platformio"
 uv "whisply"
 npm "@anthropic-ai/mcpb"
 npm "@google/clasp"
-npm "@google/gemini-cli"
 npm "@marp-team/marp-cli"
 npm "@mermaid-js/mermaid-cli"
 npm "@openai/codex"
