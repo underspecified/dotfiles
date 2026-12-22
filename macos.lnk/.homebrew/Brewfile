@@ -11,12 +11,6 @@ tap "xykong/tap", trusted: { formulae: ["macos-sensor-exporter"] }
 brew "bats-core"
 # Get/set bluetooth power and discoverable state
 brew "blueutil"
-# Software library to render fonts
-brew "freetype"
-# Core application library for C
-brew "glib"
-# Vector graphics library with cross-device output support
-brew "cairo"
 # Cross-platform make
 brew "cmake"
 # Container runtimes on MacOS (and Linux) with minimal setup
@@ -41,20 +35,14 @@ brew "dtach"
 brew "eigen"
 # Perl lib for reading and writing EXIF metadata
 brew "exiftool"
-# SDL2 compatibility layer that uses SDL3 behind the scenes
-brew "sdl2-compat"
 # Play, record, convert, and stream select audio and video codecs
 brew "ffmpeg"
 # Monitor a directory for changes and run a shell command
 brew "fswatch"
-# GNU compiler collection
-brew "gcc"
 # Google Drive CLI Client
 brew "gdrive"
 # GitHub command-line tool
 brew "gh"
-# OpenType text shaping engine
-brew "harfbuzz"
 # Interpreter for PostScript and PDF
 brew "ghostscript"
 # Highest-quality GIF encoder based on pngquant
@@ -65,14 +53,8 @@ brew "git-filter-repo"
 brew "gitleaks"
 # Render markdown on the CLI
 brew "glow"
-# International domain name library (IDNA2008, Punycode and TR46)
-brew "libidn2"
-# GNU Transport Layer Security (TLS) Library
-brew "gnutls"
 # Open source programming language to build simple/reliable/efficient software
 brew "go"
-# Library to render SVG files using Cairo
-brew "librsvg"
 # Graph visualization software from AT&T and Bell Labs
 brew "graphviz"
 # Open-source video transcoder available for Linux, Mac, and Windows
@@ -87,8 +69,6 @@ brew "jq"
 brew "just"
 # User-friendly front-end to ssh-agent(1)
 brew "keychain"
-# LLM inference in C/C++
-brew "llama.cpp"
 # Git-native dotfiles management that doesn't suck
 brew "lnk"
 # Simple markdown translator
@@ -99,8 +79,6 @@ brew "luajit"
 brew "make"
 # Mac App Store command-line interface
 brew "mas"
-# Development kit for the Java programming language
-brew "openjdk"
 # Scala language server
 brew "metals"
 # Remote terminal application (launch_ws, dispatch's remote wake)
@@ -121,8 +99,6 @@ brew "panache"
 brew "pandoc"
 # Shell command parallelization utility
 brew "parallel"
-# Package compiler and linker metadata toolkit
-brew "pkgconf"
 # Fast, disk space efficient package manager
 brew "pnpm"
 # PDF rendering library (based on the xpdf-3.0 code base)
