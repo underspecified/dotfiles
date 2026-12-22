@@ -376,14 +376,12 @@ mas "Dropover", id: 1355679052
 mas "F5Access", id: 1243219105
 mas "iA Presenter", id: 6746414429
 mas "iA Writer", id: 775737590
-mas "Keynote", id: 409183694
 mas "Kindle", id: 302584613
 mas "LINE", id: 539883307
-mas "Numbers", id: 409203825
+mas "Numbers", id: 361304891
 mas "OmniGraffle", id: 1142578753
 # OpenIn Helper (browser profiles in the sandboxed App Store OpenIn) is not in Homebrew: https://loshadki.app/openin-helper4/
 mas "OpenIn", id: 1643649331
-mas "Pages", id: 409201541
 mas "PastePal", id: 1503446680
 mas "Peek", id: 1554235898
 mas "Photomator", id: 1444636541
