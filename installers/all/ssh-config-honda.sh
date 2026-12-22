@@ -15,7 +15,9 @@
 # `op document get` directly rather than going through
 # op-config-pull.sh (which reads the notesPlain field of Secure Notes).
 #
-# Requires: 1Password CLI (`op`) signed in.
+# Requires: 1Password CLI (`op`) with an account. Don't gate on `op whoami`:
+# it fails in every new session, while `op document get` asks the 1Password
+# app for authorization.
 #
 # Idempotent -- safe to rerun.
 set -euo pipefail
@@ -30,7 +32,6 @@ ITEM="ssh-config-honda"
 DEST="${HOME}/.ssh/config.d/honda"
 
 command -v op >/dev/null 2>&1 || die "1Password CLI (op) not found in PATH"
-op whoami >/dev/null 2>&1 || die "op not signed in; run \`eval \"\$(op signin)\"\` first"
 
 mkdir -p "$(dirname "${DEST}")"
 

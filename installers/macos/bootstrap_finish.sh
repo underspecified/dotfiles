@@ -99,10 +99,12 @@ pull_private_configs_from_1password() {
     warn "op CLI missing — skipping 1P config pull"
     return
   fi
-  if ! op whoami >/dev/null 2>&1; then
-    warn "op CLI not signed in — skipping 1P config pull"
-    warn "  sign in with:  eval \"\$(op signin)\""
-    warn "  then re-run this function by calling:"
+  # Not `op whoami`: it fails in every new session without asking. The pulls
+  # below ask the 1Password app for authorization themselves.
+  if [[ -z "$(op account list 2>/dev/null)" ]]; then
+    warn "op CLI has no account — skipping 1P config pull"
+    warn "  turn on 1Password → Settings → Developer → Integrate with 1Password CLI"
+    warn "  then run:"
     warn "    bash ${ALL_DIR}/ssh-config-hri-jp.sh"
     warn "    bash ${ALL_DIR}/ssh-config-honda.sh"
     warn "    bash ${ALL_DIR}/git-identity-hri-jp.sh"
